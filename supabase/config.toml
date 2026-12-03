@@ -1,1 +1,8 @@
 project_id = "zsmwxcvyowxfzxzvxtnz"
+# Project signs user JWTs with ES256; the gateway verify_jwt check only supports
+# legacy HS256, so both functions verify the user themselves via auth.getUser.
+[functions.ocr-extract]
+verify_jwt = false
+
+[functions.send-contact-email]
+verify_jwt = false
