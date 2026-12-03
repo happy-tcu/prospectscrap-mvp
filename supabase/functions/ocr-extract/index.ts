@@ -84,7 +84,19 @@ function jsonResponse(body: unknown, status: number, corsHeaders: Record<string,
   });
 }
 
-async function checkRateLimit(jwt: string): Promise<{ allowed: boolean; reason?: string }> {
+// Resolves the signed-in user from a JWT. Returns null for missing/invalid
+// tokens and for the public anon key (which has no user), so callers fail closed.
+async function resolveUserId(jwt: string): Promise<string | null> {
+  if (!jwt || !supabaseUrl || !supabaseServiceRoleKey) return null;
+  const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await supabase.auth.getUser(jwt);
+  if (error || !data?.user) return null;
+  return data.user.id;
+}
+
+async function checkRateLimit(userId: string): Promise<{ allowed: boolean; reason?: string }> {
   if (!supabaseUrl || !supabaseServiceRoleKey) {
     console.log('Rate limit: service role env missing, skipping');
     return { allowed: true };
@@ -93,12 +105,6 @@ async function checkRateLimit(jwt: string): Promise<{ allowed: boolean; reason?:
     const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const { data: userData, error: userErr } = await supabase.auth.getUser(jwt);
-    if (userErr || !userData?.user) {
-      console.log('Rate limit: could not resolve user, skipping', userErr?.message);
-      return { allowed: true };
-    }
-    const userId = userData.user.id;
     const now = new Date();
     // Rolling 60s window bucket rounded to current minute start
     const windowStart = new Date(Math.floor(now.getTime() / 60000) * 60000).toISOString();
@@ -166,18 +172,23 @@ serve(async (req) => {
 
     console.log('OCR request received, method:', req.method);
 
-    // Per-user rate limit (token bucket). Best-effort; skip on failure.
+    // Require a signed-in user. The anon key is public, so without this anyone
+    // could call OCR and spend OpenRouter credits.
     const authHeader = req.headers.get('Authorization') || req.headers.get('authorization') || '';
     const jwt = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
-    if (jwt) {
-      const rl = await checkRateLimit(jwt);
-      if (!rl.allowed) {
-        return jsonResponse(
-          { error: 'Rate limit: 60 OCR calls per minute. Please slow down.', code: 'rate_limited' },
-          429,
-          corsHeaders
-        );
-      }
+    const userId = await resolveUserId(jwt);
+    if (!userId) {
+      return jsonResponse({ error: 'Sign in required.', code: 'unauthorized' }, 401, corsHeaders);
+    }
+
+    // Per-user rate limit. Best-effort on storage errors; auth above is not.
+    const rl = await checkRateLimit(userId);
+    if (!rl.allowed) {
+      return jsonResponse(
+        { error: 'Rate limit: 60 OCR calls per minute. Please slow down.', code: 'rate_limited' },
+        429,
+        corsHeaders
+      );
     }
 
     let formData;
