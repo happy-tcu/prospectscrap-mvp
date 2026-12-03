@@ -73,6 +73,7 @@ import {
   Trash2,
   Calendar,
   School,
+  Globe,
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
@@ -150,12 +151,38 @@ const formatRelative = (iso: string): string => {
   return `${yr}y ago`;
 };
 
+
+// "2026-11-13" is a calendar date, not a moment: parse it as local so it doesn't
+// shift a day in time zones behind UTC.
+const fmtDateOnly = (d: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString() : new Date(d).toLocaleDateString();
+};
+
+// Merge common spellings of the same country (cards are handwritten).
+const COUNTRY_ALIASES: Record<string, string> = {
+  usa: 'United States', us: 'United States', 'u.s.': 'United States', 'u.s.a.': 'United States',
+  'united states': 'United States', 'united states of america': 'United States', america: 'United States', american: 'United States',
+  uk: 'United Kingdom', 'u.k.': 'United Kingdom', 'great britain': 'United Kingdom', britain: 'United Kingdom', british: 'United Kingdom', england: 'United Kingdom',
+  mexican: 'Mexico', japanese: 'Japan', brazilian: 'Brazil', indian: 'India', german: 'Germany', french: 'France',
+  swiss: 'Switzerland', austrian: 'Austria', italian: 'Italy', spanish: 'Spain', chinese: 'China', korean: 'South Korea',
+  'south korean': 'South Korea', 'republic of korea': 'South Korea', korea: 'South Korea', czech: 'Czech Republic', czechia: 'Czech Republic',
+  canadian: 'Canada', russian: 'Russia', ukrainian: 'Ukraine', kazakh: 'Kazakhstan', kazakhstani: 'Kazakhstan', turkish: 'Turkey', turkiye: 'Turkey',
+};
+const canonicalCountry = (raw: string) => {
+  const v = raw.trim();
+  if (!v) return '';
+  return COUNTRY_ALIASES[v.toLowerCase()] ?? v.replace(/\b\w/g, (ch) => ch.toUpperCase());
+};
+
 const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) => {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [cardTypeFilter, setCardTypeFilter] = useState<'all' | 'business_card' | 'prospect_card'>('all');
   const [eventFilter, setEventFilter] = useState<string>('all');
+  const [countryFilter, setCountryFilter] = useState<string>('all');
+  const [schoolFilter, setSchoolFilter] = useState<string>('all');
   const [sortKey, setSortKey] = useState<SortKey>(null);
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [page, setPage] = useState(1);
@@ -187,7 +214,7 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
     contacts.forEach((contact) => {
       if (contact.event_name) {
         const eventKey = contact.event_date
-          ? `${contact.event_name} (${new Date(contact.event_date).toLocaleDateString()})`
+          ? `${contact.event_name} (${fmtDateOnly(contact.event_date)})`
           : contact.event_name;
         events.add(eventKey);
       }
@@ -226,6 +253,32 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
     }
   };
 
+  // Country = address country, else citizenship. School = current school, else tagged school.
+  const countryOf = (c: Contact) => canonicalCountry(c.country || c.country_of_citizenship || '');
+  const schoolOf = (c: Contact) => (c.current_school || c.school_name || '').trim();
+  // Group case- and accent-insensitively ("TASIS" = "Tasis", "Léman" = "Leman");
+  // show the most common spelling. Filter values are these normalized keys.
+  const normKey = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const optionsFor = (get: (c: Contact) => string) => {
+    const m = new Map<string, { count: number; spellings: Map<string, number> }>();
+    contacts.forEach((c) => {
+      const v = get(c);
+      if (!v) return;
+      const k = normKey(v);
+      const e = m.get(k) ?? { count: 0, spellings: new Map() };
+      e.count++;
+      e.spellings.set(v, (e.spellings.get(v) ?? 0) + 1);
+      m.set(k, e);
+    });
+    return Array.from(m.entries())
+      .map(([key, e]) => ({ key, value: [...e.spellings.entries()].sort((a, b) => b[1] - a[1])[0][0], count: e.count }))
+      .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const countryOptions = useMemo(() => optionsFor(countryOf), [contacts]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const schoolOptions = useMemo(() => optionsFor(schoolOf), [contacts]);
+
   const filteredContacts = useMemo(() => {
     return contacts.filter((contact) => {
       const matchesSearch =
@@ -243,12 +296,20 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
           (eventFilter === contact.event_name ||
             eventFilter ===
               `${contact.event_name} (${
-                contact.event_date ? new Date(contact.event_date).toLocaleDateString() : ''
+                contact.event_date ? fmtDateOnly(contact.event_date) : ''
               })`));
 
-      return matchesSearch && matchesType && matchesEvent;
+      const matchesCountry =
+        countryFilter === 'all' ||
+        (countryFilter === 'unknown' ? !countryOf(contact) : normKey(countryOf(contact)) === countryFilter);
+      const matchesSchool =
+        schoolFilter === 'all' ||
+        (schoolFilter === 'unknown' ? !schoolOf(contact) : normKey(schoolOf(contact)) === schoolFilter);
+
+      return matchesSearch && matchesType && matchesEvent && matchesCountry && matchesSchool;
     });
-  }, [contacts, searchTerm, cardTypeFilter, eventFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contacts, searchTerm, cardTypeFilter, eventFilter, countryFilter, schoolFilter]);
 
   const sortedContacts = useMemo(() => {
     if (!sortKey) return filteredContacts;
@@ -266,7 +327,7 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
   // Reset page when filters/sort change
   useEffect(() => {
     setPage(1);
-  }, [searchTerm, cardTypeFilter, eventFilter, sortKey, sortDir, groupByEvent]);
+  }, [searchTerm, cardTypeFilter, eventFilter, countryFilter, schoolFilter, sortKey, sortDir, groupByEvent]);
 
   const totalPages = Math.max(1, Math.ceil(sortedContacts.length / PAGE_SIZE));
   const pagedContacts = useMemo(() => {
@@ -281,7 +342,7 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
     sortedContacts.forEach((contact) => {
       const eventKey = contact.event_name
         ? contact.event_date
-          ? `${contact.event_name} (${new Date(contact.event_date).toLocaleDateString()})`
+          ? `${contact.event_name} (${fmtDateOnly(contact.event_date)})`
           : contact.event_name
         : 'No Event';
       if (!groups[eventKey]) groups[eventKey] = [];
@@ -610,10 +671,13 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
     setSearchTerm('');
     setCardTypeFilter('all');
     setEventFilter('all');
+    setCountryFilter('all');
+    setSchoolFilter('all');
   };
 
   const hasActiveFilters =
-    searchTerm !== '' || cardTypeFilter !== 'all' || eventFilter !== 'all';
+    searchTerm !== '' || cardTypeFilter !== 'all' || eventFilter !== 'all' ||
+    countryFilter !== 'all' || schoolFilter !== 'all';
 
   // Selection helpers
   const pageIds = pagedContacts.map((c) => c.id);
@@ -729,7 +793,7 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
       const companyOrSchool = school || contact.company || '';
       const eventLabel = contact.event_name
         ? contact.event_date
-          ? `${contact.event_name} (${new Date(contact.event_date).toLocaleDateString()})`
+          ? `${contact.event_name} (${fmtDateOnly(contact.event_date)})`
           : contact.event_name
         : '';
       return (
@@ -977,6 +1041,38 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
+
+                {([
+                  { label: 'Countries', icon: Globe, value: countryFilter, set: setCountryFilter, options: countryOptions },
+                  { label: 'Schools', icon: School, value: schoolFilter, set: setSchoolFilter, options: schoolOptions },
+                ] as const).map(({ label, icon: Icon, value, set, options }) => (
+                  <DropdownMenu key={label}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="default" className="sm:w-auto w-full">
+                        <Icon className="h-4 w-4 mr-2" />
+                        {value === 'all'
+                          ? `All ${label}`
+                          : value === 'unknown'
+                          ? `Unknown ${label.slice(0, -1).replace(/ie$/, 'y').toLowerCase()}`
+                          : (() => {
+                              const shown = options.find((o) => o.key === value)?.value ?? value;
+                              return shown.length > 20 ? shown.substring(0, 20) + '...' : shown;
+                            })()}
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="bg-popover border z-50 max-w-80 max-h-80 overflow-y-auto">
+                      <DropdownMenuItem onClick={() => set('all')}>All {label.toLowerCase()}</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => set('unknown')}>Unknown</DropdownMenuItem>
+                      {options.length > 0 && <DropdownMenuSeparator />}
+                      {options.map((o) => (
+                        <DropdownMenuItem key={o.key} onClick={() => set(o.key)}>
+                          <span className="truncate flex-1">{o.value}</span>
+                          <span className="ml-3 font-mono text-xs text-muted-foreground">{o.count}</span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ))}
 
                 <div className="flex items-center gap-4 sm:ml-auto">
                   <div className="flex items-center gap-2">
