@@ -30,148 +30,10 @@ import * as pdfjsLib from 'pdfjs-dist';
 // @ts-expect-error Vite worker import provides a Worker constructor
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&module';
 
-interface ContactData {
-  full_name: string;
-  title: string;
-  company: string;
-  email: string;
-  phone: string;
-  address_line: string;
-  city: string;
-  state_region: string;
-  postal_code: string;
-  country: string;
-  notes: string;
-  source_user: string;
-  card_type: string;
-  // Organization fields
-  event_name?: string;
-  school_name?: string;
-  event_date?: string;
-  batch_id?: string;
-  // Prospect card specific fields
-  gender?: string;
-  first_name?: string;
-  middle_name?: string;
-  last_name?: string;
-  preferred_first_name?: string;
-  date_of_birth?: string;
-  email_confirmation?: string;
-  country_of_citizenship?: string;
-  current_school?: string;
-  year_entering_university?: string;
-  entry_status?: string;
-}
-
-// Max concurrent OCR requests. Higher = faster batches, but risks edge-function
-// rate limits and higher memory on the client (each PDF page is a large PNG).
-// Lower = slower but more reliable. 2 is a safe default for mixed batches.
-const MAX_CONCURRENT_OCR = 5;
-
-// Timeout for a single OCR call. Edge function + model can be slow on cold start,
-// but anything beyond this is almost certainly hung.
-const OCR_TIMEOUT_MS = 60_000;
-
-// Field length caps applied before insert to protect DB and avoid pathological
-// model output. Notes can be longer-form; everything else is short-form.
-const MAX_NOTES_LENGTH = 500;
-const MAX_FIELD_LENGTH = 200;
-
-// Optional fields that should be stored as NULL (not empty string) when blank.
-// `event_date` and `date_of_birth` are DATE-ish — empty string will error on insert.
-const OPTIONAL_FIELDS: Array<keyof ContactData> = [
-  'event_name', 'school_name', 'event_date', 'batch_id',
-  'gender', 'first_name', 'middle_name', 'last_name', 'preferred_first_name',
-  'date_of_birth', 'email_confirmation', 'country_of_citizenship',
-  'current_school', 'year_entering_university', 'entry_status',
-];
-
-// Supabase/Postgres errors carry more detail than .message alone.
-// Surface code / details / hint so we can tell the user *why* a save failed.
-const describeDbError = (err: any): string => {
-  if (!err) return 'Unknown error';
-  if (typeof err === 'string') return err;
-  const parts: string[] = [];
-  if (err.message) parts.push(err.message);
-  if (err.details) parts.push(err.details);
-  if (err.hint) parts.push(`Hint: ${err.hint}`);
-  if (err.code) parts.push(`[${err.code}]`);
-  return parts.length ? parts.join(' — ') : (err.toString?.() ?? 'Unknown error');
-};
-
-const normalizeEmail = (email: unknown): string => {
-  if (typeof email !== 'string') return '';
-  return email.trim().toLowerCase();
-};
-
-// Columns in the `contacts` table that are typed DATE in Postgres. Anything
-// that doesn't parse to ISO yyyy-mm-dd gets set to null — otherwise the whole
-// INSERT fails with 22P02 ("invalid input syntax for type date").
-const DATE_FIELDS: Array<keyof ContactData> = ['date_of_birth', 'event_date'];
-
-const toIsoDateOrNull = (raw: unknown): string | null => {
-  if (raw == null) return null;
-  if (typeof raw !== 'string') return null;
-  const s = raw.trim();
-  if (!s) return null;
-  // Already ISO yyyy-mm-dd
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  // Try native Date parsing for common formats (mm/dd/yyyy, "Dec 1 2000", etc.)
-  const d = new Date(s);
-  if (!isNaN(d.getTime())) {
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    // Reject absurd years (common when model returns "20" or "2 0 2 6")
-    if (yyyy >= 1900 && yyyy <= 2100) return `${yyyy}-${mm}-${dd}`;
-  }
-  console.warn('[toIsoDateOrNull] could not parse date, setting null:', raw);
-  return null;
-};
-
-// Sanitize parsed OCR output: trim, cap length, coerce non-strings, empty -> null
-// for optional fields (including event_date so DATE insert doesn't choke).
-const sanitizeParsed = (parsed: any): ContactData => {
-  const out: any = {};
-  for (const [key, val] of Object.entries(parsed || {})) {
-    if (val === null || val === undefined) {
-      out[key] = null;
-      continue;
-    }
-    if (typeof val !== 'string') {
-      // Coerce numbers/booleans to string so a model returning e.g.
-      // year_entering_university: 2026 doesn't vanish on save.
-      if (typeof val === 'number' || typeof val === 'boolean') {
-        const asStr = String(val).trim();
-        const cap = key === 'notes' ? MAX_NOTES_LENGTH : MAX_FIELD_LENGTH;
-        out[key] = asStr.slice(0, cap);
-        continue;
-      }
-      console.warn(`[sanitizeParsed] dropped non-coercible value for "${key}":`, val);
-      continue;
-    }
-    const cap = key === 'notes' ? MAX_NOTES_LENGTH : MAX_FIELD_LENGTH;
-    const trimmed = val.trim().slice(0, cap);
-    if (trimmed === '' && (OPTIONAL_FIELDS as string[]).includes(key)) {
-      out[key] = null;
-    } else {
-      out[key] = trimmed;
-    }
-  }
-  if (typeof out.email === 'string') {
-    out.email = normalizeEmail(out.email);
-  }
-  if (typeof out.email_confirmation === 'string') {
-    out.email_confirmation = normalizeEmail(out.email_confirmation);
-  }
-  // Coerce DATE fields to ISO or null so Postgres doesn't 22P02 on insert.
-  for (const key of DATE_FIELDS) {
-    if (key in out) {
-      out[key] = toIsoDateOrNull(out[key]);
-    }
-  }
-  return out as ContactData;
-};
+import {
+  type ContactData, MAX_CONCURRENT_OCR, OCR_TIMEOUT_MS, OPTIONAL_FIELDS, DATE_FIELDS,
+  describeDbError, normalizeEmail, toIsoDateOrNull, sanitizeParsed, functionErrorMessage,
+} from '@/lib/scan';
 
 const BusinessCardScanner = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -663,11 +525,7 @@ const BusinessCardScanner = () => {
     if (error) {
       console.error('OCR Error details:', error);
       // Backend returns structured { error, code } — prefer that message
-      const structured = (data && typeof data === 'object' && (data.error || data.code))
-        ? `${data.error || 'OCR failed'}${data.code ? ` (${data.code})` : ''}`
-        : null;
-      const msg = structured || error.message || 'OCR extraction failed';
-      throw new Error(msg);
+      throw new Error(await functionErrorMessage(error, data));
     }
 
     if (!data) {

@@ -1,5 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Scan, Users, HelpCircle, Sparkles, Building, ChevronDown, Check, type LucideIcon } from '@/lib/icons';
+import { LayoutDashboard, Scan, Users, HelpCircle, Sparkles, Building, ChevronDown, Check, List, type LucideIcon } from '@/lib/icons';
+import { useScanQueue } from '@/contexts/ScanQueueContext';
 import { cn } from '@/lib/utils';
 import {
   DropdownMenu,
@@ -23,6 +24,7 @@ type NavItemDef = {
 const navItems: NavItemDef[] = [
   { label: 'Dashboard', to: '/', icon: LayoutDashboard },
   { label: 'Scanner', to: '/scan', icon: Scan },
+  { label: 'Queue', to: '/queue', icon: List },
   { label: 'Contacts', to: '/contacts', icon: Users },
   { label: 'Programs', to: '/programs', icon: Building },
 ];
@@ -36,6 +38,9 @@ const Sidebar = ({ onNavigate }: SidebarProps) => {
   const { memberships, currentProgramId, setCurrentProgramId } = useProgram();
   const current = memberships.find((m) => m.program_id === currentProgramId);
   const currentLabel = current ? current.name : 'Personal';
+  const queue = useScanQueue();
+  const queueActive = queue?.activeCount ?? 0;
+  const queueReady = queue?.jobs.filter((j) => j.status === 'ready').length ?? 0;
 
   const openShortcuts = () => {
     window.dispatchEvent(
@@ -113,6 +118,17 @@ const Sidebar = ({ onNavigate }: SidebarProps) => {
                     {String(i + 1).padStart(2, '0')}
                   </span>
                   <span className="flex-1">{item.label}</span>
+                  {item.to === '/queue' && (queueActive > 0 || queueReady > 0) && (
+                    <span
+                      className={cn(
+                        'font-mono text-[10px] px-1.5 py-0.5',
+                        queueActive ? 'bg-primary text-primary-foreground animate-pulse' : 'bg-foreground text-background'
+                      )}
+                      title={queueActive ? `${queueActive} running` : `${queueReady} ready to review`}
+                    >
+                      {queueActive || queueReady}
+                    </span>
+                  )}
                   <Icon className="h-4 w-4 opacity-60" />
                 </NavLink>
               </li>

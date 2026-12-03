@@ -3,6 +3,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ProgramProvider } from "@/contexts/ProgramContext";
+import { ScanQueueProvider } from "@/contexts/ScanQueueContext";
 import AuthGate from "@/components/AuthGate";
 import ShortcutsHelp from "@/components/ShortcutsHelp";
 import FeedbackDialog from "@/components/FeedbackDialog";
@@ -14,6 +15,7 @@ import NotFound from "./pages/NotFound";
 import Programs from "./pages/Programs";
 import ProgramDetail from "./pages/ProgramDetail";
 import JoinProgram from "./pages/JoinProgram";
+import Queue from "./pages/Queue";
 
 const App = () => (
   <AuthProvider>
@@ -32,16 +34,19 @@ const App = () => (
               path="*"
               element={
                 <AuthGate>
+                  <ScanQueueProvider>
                   <AppShell>
                     <Routes>
                       <Route path="/" element={<Dashboard />} />
                       <Route path="/scan" element={<Index />} />
+                      <Route path="/queue" element={<Queue />} />
                       <Route path="/contacts" element={<Contacts />} />
                       <Route path="/programs" element={<Programs />} />
                       <Route path="/programs/:id" element={<ProgramDetail />} />
                       <Route path="*" element={<NotFound />} />
                     </Routes>
                   </AppShell>
+                  </ScanQueueProvider>
                 </AuthGate>
               }
             />
