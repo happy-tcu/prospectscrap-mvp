@@ -5,7 +5,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 const openrouterApiKey = Deno.env.get('OPENROUTER_API_KEY');
 const supabaseUrl = Deno.env.get('SUPABASE_URL');
 const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-const OCR_MODEL = 'google/gemini-2.5-flash';
+// Primary model first; OpenRouter falls through the list if one is retired or down.
+// (google/gemini-2.5-flash was retired by OpenRouter in late 2026 and started 404ing.)
+const OCR_MODELS = ['google/gemini-3.5-flash', '~google/gemini-flash-latest', 'openai/gpt-4.1-mini'];
 
 const BASE_CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -340,8 +342,8 @@ Respond with ONLY the JSON object — no prose, no markdown fences.`;
       'X-Title': 'Prospect Scrap OCR',
     },
     body: JSON.stringify({
-      model: OCR_MODEL,
-      max_tokens: 1024,
+      models: OCR_MODELS,
+      max_tokens: 4096,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: systemPrompt },
