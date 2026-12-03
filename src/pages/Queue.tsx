@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Upload, Trash2, Save, ArrowUpRight } from '@/lib/icons';
 import { useScanQueue, type QueueJob, type JobStatus } from '@/contexts/ScanQueueContext';
@@ -24,6 +24,17 @@ const statusTone = (s: JobStatus) =>
   : s === 'failed' ? 'bg-destructive text-destructive-foreground'
   : s === 'cancelled' ? 'bg-muted text-muted-foreground'
   : 'border border-foreground/70';
+
+// Cycles "", ".", "..", "..." after a running status (static "..." with reduced motion).
+const LoadingDots = () => {
+  const [n, setN] = useState(3);
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setInterval(() => setN((x) => (x + 1) % 4), 400);
+    return () => clearInterval(t);
+  }, []);
+  return <span aria-hidden className="inline-block w-[1.2em] text-left">{'.'.repeat(n)}</span>;
+};
 
 const timeAgo = (t: number) => {
   const m = Math.round((Date.now() - t) / 60000);
@@ -181,9 +192,15 @@ const JobRow = ({
         </div>
         <div className="col-start-2 md:col-start-auto space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className={cn('px-2 py-0.5', statusTone(j.status))}>{STATUS_LABEL[j.status]}</span>
-            <span className="font-mono text-muted-foreground">
-              {j.total ? `${j.done}/${j.total} pages` : j.status === 'converting' ? 'splitting…' : ''}
+            <span className={cn('px-2 py-0.5', statusTone(j.status))}>
+              {STATUS_LABEL[j.status]}
+              {busy && <LoadingDots />}
+            </span>
+            <span className="font-mono text-muted-foreground" aria-live="polite">
+              {j.total ? `${j.done}/${j.total} pages` : ''}
+              {j.total > 0 && (j.status === 'reading' || j.status === 'converting') && (
+                <span className="ml-2 text-foreground">{pct}%</span>
+              )}
             </span>
           </div>
           <div className="h-1 bg-muted">
