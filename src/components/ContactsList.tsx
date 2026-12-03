@@ -82,6 +82,7 @@ import {
   Package,
 } from '@/lib/icons';
 import * as XLSX from 'xlsx';
+import { exportContacts as exportContactsLib, type ExportContact } from '@/lib/export';
 import { toast } from 'sonner';
 import { ComposeEmailDialog } from '@/components/ComposeEmailDialog';
 
@@ -534,13 +535,19 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
     );
   };
 
-  type ExportFormat = 'xlsx' | 'csv' | 'json' | 'vcf';
+  type ExportFormat = 'xlsx' | 'csv' | 'md' | 'json' | 'vcf';
   type ExportType = 'all' | 'business_card' | 'prospect_card';
   const exportAs = (format: ExportFormat, type: ExportType) => {
     if (format === 'xlsx') exportToExcel(type);
     else if (format === 'csv') exportCsv(type);
     else if (format === 'json') exportJson(type);
     else if (format === 'vcf') exportVcf(type);
+    else if (format === 'md') {
+      const src = type === 'all' ? contacts : contacts.filter((c) => (c.card_type || 'business_card') === type);
+      if (!src.length) { toast.info('Nothing to export for that filter.'); return; }
+      const name = type === 'business_card' ? 'Business cards' : type === 'prospect_card' ? 'Prospect cards' : 'All contacts';
+      toast.success(`Exported ${exportContactsLib(src as unknown as ExportContact[], 'md', name)}`);
+    }
   };
 
   const chosenSelected = () => contacts.filter((c) => selected.has(c.id));
@@ -564,6 +571,8 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
       triggerDownload(`${prefix}-${stamp}.csv`, new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     } else if (format === 'json') {
       triggerDownload(`${prefix}-${stamp}.json`, new Blob([JSON.stringify(flatRows(subset, 'all'), null, 2)], { type: 'application/json' }));
+    } else if (format === 'md') {
+      toast.success(`Exported ${exportContactsLib(subset as unknown as ExportContact[], 'md', prefix)}`);
     } else if (format === 'vcf') {
       const vcf = subset.map(contactToVcf).join('\r\n');
       triggerDownload(`${prefix}-${stamp}.vcf`, new Blob([vcf], { type: 'text/vcard;charset=utf-8;' }));
@@ -847,6 +856,9 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
                         <DropdownMenuItem onClick={() => exportAs('csv', key)}>
                           CSV (.csv)
                         </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => exportAs('md', key)}>
+                          Markdown (.md)
+                        </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => exportAs('json', key)}>
                           JSON (.json)
                         </DropdownMenuItem>
@@ -867,6 +879,7 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
                         <DropdownMenuSubContent className="bg-popover border z-50">
                           <DropdownMenuItem onClick={() => exportBatchAs(filteredBatches[0].id, 'xlsx')}>Excel (.xlsx)</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => exportBatchAs(filteredBatches[0].id, 'csv')}>CSV (.csv)</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => exportBatchAs(filteredBatches[0].id, 'md')}>Markdown (.md)</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => exportBatchAs(filteredBatches[0].id, 'json')}>JSON (.json)</DropdownMenuItem>
                           <DropdownMenuItem onClick={() => exportBatchAs(filteredBatches[0].id, 'vcf')}>vCard (.vcf)</DropdownMenuItem>
                         </DropdownMenuSubContent>
@@ -1012,6 +1025,7 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
                 <DropdownMenuContent align="end" className="bg-popover border z-50">
                   <DropdownMenuItem onClick={() => exportSelectedAs('xlsx')}>Excel (.xlsx)</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => exportSelectedAs('csv')}>CSV (.csv)</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => exportSelectedAs('md')}>Markdown (.md)</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => exportSelectedAs('json')}>JSON (.json)</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => exportSelectedAs('vcf')}>vCard (.vcf)</DropdownMenuItem>
                 </DropdownMenuContent>
@@ -1164,6 +1178,7 @@ const ContactsList: React.FC<ContactsListProps> = ({ onBack, onEditContact }) =>
                     <DropdownMenuContent align="end" className="bg-popover border z-50">
                       <DropdownMenuItem onClick={() => { exportBatchAs(b.id, 'xlsx'); setBatchPickerOpen(false); }}>Excel (.xlsx)</DropdownMenuItem>
                       <DropdownMenuItem onClick={() => { exportBatchAs(b.id, 'csv'); setBatchPickerOpen(false); }}>CSV (.csv)</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => { exportBatchAs(b.id, 'md'); setBatchPickerOpen(false); }}>Markdown (.md)</DropdownMenuItem>
                       <DropdownMenuItem onClick={() => { exportBatchAs(b.id, 'json'); setBatchPickerOpen(false); }}>JSON (.json)</DropdownMenuItem>
                       <DropdownMenuItem onClick={() => { exportBatchAs(b.id, 'vcf'); setBatchPickerOpen(false); }}>vCard (.vcf)</DropdownMenuItem>
                     </DropdownMenuContent>

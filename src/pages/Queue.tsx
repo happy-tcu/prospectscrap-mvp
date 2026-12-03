@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload, Trash2, Save, ArrowUpRight } from '@/lib/icons';
+import { Upload, Trash2, Save, ArrowUpRight, Download } from '@/lib/icons';
+import { toast } from 'sonner';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { EXPORT_FORMATS, exportContacts, type ExportContact, type ExportFormat } from '@/lib/export';
 import { useScanQueue, type QueueJob, type JobStatus } from '@/contexts/ScanQueueContext';
 import { SectionLabel, Segmented } from '@/components/folio/Folio';
 import { cn } from '@/lib/utils';
@@ -216,6 +219,29 @@ const JobRow = ({
             <button type="button" className={btn} onClick={onToggle} aria-expanded={open}>
               {open ? 'Hide' : 'Review'}
             </button>
+          )}
+          {j.results.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" className={cn(btn, 'inline-flex items-center gap-1.5')}>
+                  <Download className="h-3.5 w-3.5" /> Export
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {EXPORT_FORMATS.map((f) => (
+                  <DropdownMenuItem
+                    key={f.value}
+                    onClick={() => {
+                      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                      const rows = j.results.map(({ _page, ...c }) => ({ ...c, created_at: new Date(j.createdAt).toISOString() }));
+                      toast.success(`Exported ${exportContacts(rows as unknown as ExportContact[], f.value as ExportFormat, j.name)}`);
+                    }}
+                  >
+                    {f.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           {j.status === 'ready' && (
             <button type="button" className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground px-3 py-1.5 text-xs hover:opacity-90" onClick={onSave}>
