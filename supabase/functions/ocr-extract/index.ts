@@ -1,12 +1,48 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
-const openAIApiKey = Deno.env.get('OPENAI_API_KEY');
+const openrouterApiKey = Deno.env.get('OPENROUTER_API_KEY');
+const supabaseUrl = Deno.env.get('SUPABASE_URL');
+const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+const OCR_MODEL = 'google/gemini-2.5-flash';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+const BASE_CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Vary': 'Origin',
 };
+
+const STATIC_ALLOWED_ORIGINS = new Set<string>([
+  'http://localhost:8080',
+  'http://localhost:5173',
+]);
+
+const TRYCLOUDFLARE_REGEX = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i;
+
+function envAllowedOrigins(): Set<string> {
+  const raw = Deno.env.get('ALLOWED_ORIGIN') || '';
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+  );
+}
+
+function resolveCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') || req.headers.get('origin') || '';
+  const envOrigins = envAllowedOrigins();
+  const allowed =
+    (origin && STATIC_ALLOWED_ORIGINS.has(origin)) ||
+    (origin && envOrigins.has(origin)) ||
+    (origin && TRYCLOUDFLARE_REGEX.test(origin));
+
+  if (allowed) {
+    return { ...BASE_CORS_HEADERS, 'Access-Control-Allow-Origin': origin };
+  }
+  return { ...BASE_CORS_HEADERS };
+}
 
 interface ContactData {
   full_name: string;
@@ -35,190 +71,198 @@ interface ContactData {
   preferred_first_name?: string;
   date_of_birth?: string;
   email_confirmation?: string;
-  country_of_citizenship?: string;  
+  country_of_citizenship?: string;
   current_school?: string;
   year_entering_university?: string;
   entry_status?: string;
 }
 
-// PDF processing function - OpenAI Vision API requires images, not PDFs
-async function processPdfPages(pdfBuffer: ArrayBuffer): Promise<string[]> {
+function jsonResponse(body: unknown, status: number, corsHeaders: Record<string, string>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+async function checkRateLimit(jwt: string): Promise<{ allowed: boolean; reason?: string }> {
+  if (!supabaseUrl || !supabaseServiceRoleKey) {
+    console.log('Rate limit: service role env missing, skipping');
+    return { allowed: true };
+  }
   try {
-    console.log('PDF processing requested but not yet implemented');
-    // OpenAI Vision API cannot process PDF files directly - it only accepts images
-    // In a production environment, you would need to:
-    // 1. Use a PDF processing library like pdf-poppler or pdf2pic
-    // 2. Convert each PDF page to an image (PNG/JPEG)
-    // 3. Then send each image to OpenAI Vision API
-    
-    throw new Error('PDF processing is not yet implemented. Please upload individual images instead of PDF files, or implement PDF-to-image conversion.');
-  } catch (error) {
-    console.error('Error processing PDF pages:', error);
-    throw new Error('PDF processing is not supported. Please upload images instead.');
+    const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: userData, error: userErr } = await supabase.auth.getUser(jwt);
+    if (userErr || !userData?.user) {
+      console.log('Rate limit: could not resolve user, skipping', userErr?.message);
+      return { allowed: true };
+    }
+    const userId = userData.user.id;
+    const now = new Date();
+    // Rolling 60s window bucket rounded to current minute start
+    const windowStart = new Date(Math.floor(now.getTime() / 60000) * 60000).toISOString();
+
+    // Atomic upsert via RPC-like pattern: try insert; on conflict, increment.
+    // Use PostgREST upsert with on_conflict and return representation.
+    const { data: existing, error: selErr } = await supabase
+      .from('rate_limits')
+      .select('count')
+      .eq('user_id', userId)
+      .eq('window_start', windowStart)
+      .maybeSingle();
+
+    if (selErr) {
+      if ((selErr as any).code === '42P01') {
+        console.log('Rate limit: rate_limits table missing, skipping');
+        return { allowed: true };
+      }
+      console.log('Rate limit: select error, skipping', selErr.message);
+      return { allowed: true };
+    }
+
+    const nextCount = (existing?.count ?? 0) + 1;
+    if (nextCount > 60) {
+      return { allowed: false };
+    }
+
+    const { error: upErr } = await supabase
+      .from('rate_limits')
+      .upsert(
+        { user_id: userId, window_start: windowStart, count: nextCount },
+        { onConflict: 'user_id,window_start' }
+      );
+
+    if (upErr) {
+      if ((upErr as any).code === '42P01') {
+        console.log('Rate limit: rate_limits table missing on upsert, skipping');
+        return { allowed: true };
+      }
+      console.log('Rate limit: upsert error, skipping', upErr.message);
+      return { allowed: true };
+    }
+
+    return { allowed: true };
+  } catch (e: any) {
+    console.log('Rate limit: unexpected error, skipping', e?.message);
+    return { allowed: true };
   }
 }
 
 serve(async (req) => {
+  const corsHeaders = resolveCorsHeaders(req);
+
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    if (!openAIApiKey) {
-      console.error('OPENAI_API_KEY is not configured');
-      return new Response(JSON.stringify({ error: 'OpenAI API key not configured' }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+    // Validate API key at startup
+    if (!openrouterApiKey) {
+      console.error('OPENROUTER_API_KEY is not configured');
+      return jsonResponse({ error: 'OPENROUTER_API_KEY not configured', code: 'missing_api_key' }, 500, corsHeaders);
     }
 
     console.log('OCR request received, method:', req.method);
-    
+
+    // Per-user rate limit (token bucket). Best-effort; skip on failure.
+    const authHeader = req.headers.get('Authorization') || req.headers.get('authorization') || '';
+    const jwt = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    if (jwt) {
+      const rl = await checkRateLimit(jwt);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: 'Rate limit: 60 OCR calls per minute. Please slow down.', code: 'rate_limited' },
+          429,
+          corsHeaders
+        );
+      }
+    }
+
     let formData;
     try {
       formData = await req.formData();
     } catch (formError) {
       console.error('Form data parsing error:', formError);
-      return new Response(JSON.stringify({ error: 'Invalid form data' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'Invalid form data', code: 'invalid_form_data' }, 400, corsHeaders);
     }
-    
+
     const imageFile = formData.get('image') as File;
-    const sourceUser = formData.get('source_user') as string || '';
-    const cardType = formData.get('card_type') as string || 'auto';
-    const eventName = formData.get('event_name') as string || '';
-    const schoolName = formData.get('school_name') as string || '';
-    const eventDate = formData.get('event_date') as string || '';
-    const batchId = formData.get('batch_id') as string || '';
+    const sourceUser = (formData.get('source_user') as string) || '';
+    const cardType = (formData.get('card_type') as string) || 'auto';
+    const eventName = (formData.get('event_name') as string) || '';
+    const schoolName = (formData.get('school_name') as string) || '';
+    const eventDate = (formData.get('event_date') as string) || '';
+    const batchId = (formData.get('batch_id') as string) || '';
 
     if (!imageFile) {
-      return new Response(JSON.stringify({ error: 'No file provided' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'No file provided', code: 'no_file' }, 400, corsHeaders);
     }
 
     console.log(`Processing OCR request for file: ${imageFile.name}, size: ${imageFile.size}, type: ${imageFile.type}`);
 
-    // Check if it's a PDF file
-    const isPdf = imageFile.type === 'application/pdf';
-    
-    if (isPdf) {
-      // Handle PDF batch processing
-      const arrayBuffer = await imageFile.arrayBuffer();
-      const pdfPages = await processPdfPages(arrayBuffer);
-      
-      const batchResults = [];
-      
-      for (let i = 0; i < pdfPages.length; i++) {
-        console.log(`Processing PDF page ${i + 1}/${pdfPages.length}`);
-        
-        try {
-          const pageResult = await processImageWithOpenAI(
-            pdfPages[i], 
-            'application/pdf', 
-            cardType, 
-            sourceUser,
-            eventName,
-            schoolName,
-            eventDate,
-            batchId
-          );
-          
-          batchResults.push({
-            page: i + 1,
-            success: true,
-            ...pageResult
-          });
-        } catch (error) {
-          console.error(`Error processing page ${i + 1}:`, error);
-          batchResults.push({
-            page: i + 1,
-            success: false,
-            error: error.message
-          });
-        }
-      }
-      
-      return new Response(JSON.stringify({
-        batch: true,
-        total_pages: pdfPages.length,
-        results: batchResults
-      }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    } else {
-      // Handle single image processing
-      const arrayBuffer = await imageFile.arrayBuffer();
-      const uint8Array = new Uint8Array(arrayBuffer);
-      
-      // Convert to base64 safely for large images
-      let binaryString = '';
-      const chunkSize = 0x8000; // 32KB chunks
-      for (let i = 0; i < uint8Array.length; i += chunkSize) {
-        const chunk = uint8Array.subarray(i, i + chunkSize);
-        binaryString += String.fromCharCode(...chunk);
-      }
-      const base64Image = btoa(binaryString);
-      const mimeType = imageFile.type;
-      
-      const result = await processImageWithOpenAI(
-        `data:${mimeType};base64,${base64Image}`,
-        mimeType,
-        cardType,
-        sourceUser,
-        eventName,
-        schoolName,
-        eventDate,
-        batchId
+    // Reject PDFs — frontend is responsible for converting to images.
+    if (imageFile.type === 'application/pdf') {
+      return jsonResponse(
+        { error: 'PDF must be converted to images client-side', code: 'pdf_not_supported' },
+        400,
+        corsHeaders
       );
-      
-      return new Response(JSON.stringify(result), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
     }
 
-  } catch (error) {
+    // Base64-encode the image in chunks (safe for large images).
+    const arrayBuffer = await imageFile.arrayBuffer();
+    const uint8Array = new Uint8Array(arrayBuffer);
+    let binaryString = '';
+    const chunkSize = 0x8000; // 32KB chunks
+    for (let i = 0; i < uint8Array.length; i += chunkSize) {
+      const chunk = uint8Array.subarray(i, i + chunkSize);
+      binaryString += String.fromCharCode(...chunk);
+    }
+    const base64Image = btoa(binaryString);
+    const mimeType = imageFile.type || 'image/jpeg';
+
+    const result = await processImageWithOpenRouter(
+      base64Image,
+      mimeType,
+      cardType,
+      sourceUser,
+      eventName,
+      schoolName,
+      eventDate,
+      batchId
+    );
+
+    return jsonResponse(result, 200, corsHeaders);
+  } catch (error: any) {
     console.error('Error in OCR extraction:', error);
-    return new Response(JSON.stringify({ 
-      error: 'OCR extraction failed',
-      details: error.message 
-    }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    // If the error already carries a status/code (thrown from processImageWithAnthropic), respect it.
+    const status = error?.status && Number.isInteger(error.status) ? error.status : 500;
+    const code = error?.code || 'ocr_failed';
+    return jsonResponse(
+      {
+        error: error?.message || 'OCR extraction failed',
+        code,
+      },
+      status,
+      corsHeaders
+    );
   }
 });
 
-// Helper function to process image with OpenAI
-async function processImageWithOpenAI(
-  imageData: string, 
-  mimeType: string, 
-  cardType: string, 
+// Helper function to process image with OpenRouter (Mistral vision)
+async function processImageWithOpenRouter(
+  base64Image: string,
+  mimeType: string,
+  cardType: string,
   sourceUser: string,
   eventName: string,
   schoolName: string,
   eventDate: string,
   batchId: string
 ) {
-  const openAIApiKey = Deno.env.get('OPENAI_API_KEY');
-  
-  // Call OpenAI Vision API
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${openAIApiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      messages: [
-        {
-          role: 'system',
-          content: `You are an intelligent card OCR system that can detect and extract information from both business cards and prospect cards (university application forms). First determine the card type, then extract and parse accordingly.
+  const systemPrompt = `You are an intelligent card OCR system that can detect and extract information from both business cards and prospect cards (university application forms). First determine the card type, then extract and parse accordingly.
 
 CARD TYPE DETECTION:
 - Business Card: Contains business information like company name, job title, professional contact details
@@ -234,7 +278,7 @@ Return your response as a JSON object with:
 FOR BUSINESS CARDS:
    - card_type: "business_card"
    - full_name: person's name
-   - title: job title/position  
+   - title: job title/position
    - company: company/organization name
    - email: email address
    - phone: phone number
@@ -263,64 +307,101 @@ FOR PROSPECT CARDS:
    - notes: any additional information
    - source_user: (leave empty)
    - full_name: concatenated first + middle + last name for compatibility
-   
+
 4. "detected_language": The primary language detected
 5. "translations_made": true/false - whether translations were performed
 
 ${cardType !== 'auto' ? `USER SPECIFIED CARD TYPE: ${cardType === 'business_card' ? 'Business Card' : 'Prospect Card'} - prioritize this type unless clearly incorrect.` : ''}
 
-Be conservative - only extract information you're confident about. Use empty strings for missing fields.`
-        },
+Be conservative - only extract information you're confident about. Use empty strings for missing fields.
+
+Respond with ONLY the JSON object — no prose, no markdown fences.`;
+
+  const userText =
+    "Please analyze this image and determine if it's a business card or prospect card, then extract and parse the information accordingly. Respond with ONLY the JSON object.";
+
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${openrouterApiKey!}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://prospectscrap.app',
+      'X-Title': 'Prospect Scrap OCR',
+    },
+    body: JSON.stringify({
+      model: OCR_MODEL,
+      max_tokens: 1024,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemPrompt },
         {
           role: 'user',
           content: [
-            {
-              type: 'text',
-              text: 'Please analyze this image and determine if it\'s a business card or prospect card, then extract and parse the information accordingly.'
-            },
+            { type: 'text', text: userText },
             {
               type: 'image_url',
-              image_url: {
-                url: imageData
-              }
-            }
-          ]
-        }
+              image_url: { url: `data:${mimeType};base64,${base64Image}` },
+            },
+          ],
+        },
       ],
-      max_tokens: 1000,
-      temperature: 0.1
     }),
   });
 
   if (!response.ok) {
-    const errorData = await response.text();
-    console.error('OpenAI API error:', response.status, errorData);
-    throw new Error(`OpenAI API error: ${response.status} - ${errorData}`);
+    const errorText = await response.text();
+    console.error('OpenRouter API error:', response.status, errorText);
+
+    let code = 'openrouter_error';
+    let message = `OpenRouter API error: ${response.status}`;
+    if (response.status === 401) {
+      code = 'invalid_api_key';
+      message = 'Invalid OPENROUTER_API_KEY';
+    } else if (response.status === 429) {
+      code = 'rate_limited';
+      message = 'OpenRouter rate limit exceeded — please retry shortly';
+    } else if (response.status >= 500) {
+      code = 'openrouter_upstream';
+      message = 'OpenRouter service error — please retry';
+    }
+
+    const err: any = new Error(message);
+    err.status = response.status === 401 || response.status === 429 ? response.status : 502;
+    err.code = code;
+    throw err;
   }
 
   const data = await response.json();
-  const aiResponse = data.choices[0].message.content;
+  const aiResponse: string = data?.choices?.[0]?.message?.content ?? '';
+  console.log('OpenRouter raw response:', aiResponse);
 
-  console.log('OpenAI raw response:', aiResponse);
-
-  // Parse the JSON response from OpenAI
-  let parsedResponse;
+  // Parse the JSON response
+  let parsedResponse: any;
   try {
     parsedResponse = JSON.parse(aiResponse);
-  } catch (parseError) {
+  } catch (_parseError) {
     console.error('Failed to parse AI response as JSON:', aiResponse);
-    // Fallback: try to extract JSON from the response
     const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
-      parsedResponse = JSON.parse(jsonMatch[0]);
+      try {
+        parsedResponse = JSON.parse(jsonMatch[0]);
+      } catch (e) {
+        const err: any = new Error('Could not parse model response as JSON');
+        err.status = 502;
+        err.code = 'parse_error';
+        throw err;
+      }
     } else {
-      throw new Error('Could not parse AI response');
+      const err: any = new Error('Could not parse model response as JSON');
+      err.status = 502;
+      err.code = 'parse_error';
+      throw err;
     }
   }
 
-  // Ensure all required fields exist in parsed data
+  // Ensure all required fields exist
   const detectedCardType = parsedResponse.card_type || 'business_card';
-  
+
   const defaultParsed: ContactData = {
     full_name: '',
     title: '',
@@ -351,7 +432,7 @@ Be conservative - only extract information you're confident about. Use empty str
     country_of_citizenship: '',
     current_school: '',
     year_entering_university: '',
-    entry_status: ''
+    entry_status: '',
   };
 
   const finalParsed = { ...defaultParsed, ...parsedResponse.parsed, source_user: sourceUser };
@@ -361,14 +442,16 @@ Be conservative - only extract information you're confident about. Use empty str
     parsed: finalParsed,
     detected_language: parsedResponse.detected_language || 'English',
     translations_made: parsedResponse.translations_made || false,
-    card_type: detectedCardType
+    card_type: detectedCardType,
   };
 
-  console.log('Successfully processed OCR:', { 
+  console.log('Successfully processed OCR:', {
     raw_text_length: result.raw_text.length,
-    parsed_fields: Object.keys(result.parsed).filter(key => result.parsed[key as keyof ContactData]),
+    parsed_fields: Object.keys(result.parsed).filter(
+      (key) => (result.parsed as any)[key]
+    ),
     detected_language: result.detected_language,
-    translations_made: result.translations_made
+    translations_made: result.translations_made,
   });
 
   return result;

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
-import { CheckCircle, XCircle, Clock, FileText, AlertCircle } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, FileText, AlertCircle } from '@/lib/icons';
 
 interface BatchProgress {
   total: number;

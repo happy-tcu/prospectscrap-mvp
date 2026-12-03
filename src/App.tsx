@@ -1,32 +1,52 @@
-import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { ProgramProvider } from "@/contexts/ProgramContext";
+import AuthGate from "@/components/AuthGate";
+import ShortcutsHelp from "@/components/ShortcutsHelp";
+import FeedbackDialog from "@/components/FeedbackDialog";
+import AppShell from "@/components/AppShell";
+import Dashboard from "./pages/Dashboard";
 import Index from "./pages/Index";
-import Auth from "./pages/Auth";
+import Contacts from "./pages/Contacts";
 import NotFound from "./pages/NotFound";
-
-const queryClient = new QueryClient();
+import Programs from "./pages/Programs";
+import ProgramDetail from "./pages/ProgramDetail";
+import JoinProgram from "./pages/JoinProgram";
 
 const App = () => (
-  <QueryClientProvider client={queryClient}>
-    <AuthProvider>
+  <AuthProvider>
+    <ProgramProvider>
       <TooltipProvider>
-        <Toaster />
         <Sonner />
+        <ShortcutsHelp />
+        <FeedbackDialog />
         <BrowserRouter>
           <Routes>
-            <Route path="/" element={<Index />} />
-            <Route path="/auth" element={<Auth />} />
-            {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-            <Route path="*" element={<NotFound />} />
+            <Route path="/join/:token" element={<JoinProgram />} />
+            <Route
+              path="*"
+              element={
+                <AuthGate>
+                  <AppShell>
+                    <Routes>
+                      <Route path="/" element={<Dashboard />} />
+                      <Route path="/scan" element={<Index />} />
+                      <Route path="/contacts" element={<Contacts />} />
+                      <Route path="/programs" element={<Programs />} />
+                      <Route path="/programs/:id" element={<ProgramDetail />} />
+                      <Route path="*" element={<NotFound />} />
+                    </Routes>
+                  </AppShell>
+                </AuthGate>
+              }
+            />
           </Routes>
         </BrowserRouter>
       </TooltipProvider>
-    </AuthProvider>
-  </QueryClientProvider>
+    </ProgramProvider>
+  </AuthProvider>
 );
 
 export default App;

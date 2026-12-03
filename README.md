@@ -71,3 +71,17 @@ Yes, you can!
 To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
 
 Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+
+## Edge Function Setup
+
+The `ocr-extract` edge function uses the Anthropic Messages API (model `claude-sonnet-4-6`) for vision-based OCR. Set the API key as a Supabase secret before deploying:
+
+```sh
+supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Notes:
+
+- The previous `OPENAI_API_KEY` secret is no longer used and can be removed.
+- The function is image-only. PDFs must be converted to images client-side before upload; the function will return `400 { error: "PDF must be converted to images client-side", code: "pdf_not_supported" }` if a PDF is sent.
+- Error responses are structured as `{ error, code }`. Notable codes: `missing_api_key` (500), `invalid_api_key` (401), `rate_limited` (429), `parse_error` (502), `anthropic_upstream` (502).

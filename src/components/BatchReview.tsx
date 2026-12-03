@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { Save, Check, X, User, Building, Mail, Phone, MapPin, FileText, Loader2, GraduationCap, CreditCard } from 'lucide-react';
+import { Save, Check, X, User, Building, Mail, Phone, MapPin, FileText, Loader2, GraduationCap, CreditCard } from '@/lib/icons';
 
 interface ContactData {
   full_name: string;

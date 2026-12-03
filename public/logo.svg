@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Prospect Scrap">
+  <!-- Motion lines -->
+  <path d="M4 20h10M2 32h12M4 44h10" stroke="#4880FF" stroke-width="3" stroke-linecap="round"/>
+  <!-- Rounded P body -->
+  <path d="M22 10h18a14 14 0 0 1 0 28h-8v16h-10V10z" fill="#4880FF"/>
+  <!-- Card plate docked into the P bowl -->
+  <rect x="34" y="22" width="22" height="14" rx="3" fill="#ffffff"/>
+  <!-- Card detail lines -->
+  <circle cx="39" cy="27" r="1.6" fill="#4880FF"/>
+  <rect x="43" y="25.5" width="10" height="2" rx="1" fill="#4880FF"/>
+  <rect x="43" y="29.5" width="8" height="1.6" rx="0.8" fill="#4880FF" opacity="0.6"/>
+  <rect x="37" y="33" width="16" height="1.6" rx="0.8" fill="#4880FF" opacity="0.4"/>
+</svg>

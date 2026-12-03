@@ -1,0 +1,29 @@
+{
+  "name": "Prospect Scrap",
+  "short_name": "ProspectScrap",
+  "description": "Turn paper cards into clean, searchable data in seconds.",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#4880FF",
+  "background_color": "#F5F6FA",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

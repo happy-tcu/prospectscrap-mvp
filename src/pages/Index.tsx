@@ -1,13 +1,13 @@
 import { useAuth } from '@/contexts/AuthContext';
 import BusinessCardScanner from '@/components/BusinessCardScanner';
-import { Scan } from 'lucide-react';
+import { Scan } from '@/lib/icons';
 
 const Index = () => {
   const { loading } = useAuth();
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="flex items-center justify-center py-16">
         <div className="text-center">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-primary rounded-lg mb-4">
             <Scan className="h-8 w-8 text-primary-foreground" />

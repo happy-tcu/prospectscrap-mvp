@@ -3,22 +3,36 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Prospect Scrap - AI-Powered Business Card Scanner</title>
-    <meta name="description" content="AI-powered OCR platform that automatically extracts contact information from business cards and prospect forms. Save time with intelligent scanning." />
-    <meta name="author" content="Prospect Scrap Team" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' blob: data: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://openrouter.ai; font-src 'self' data: https://fonts.gstatic.com; media-src 'self' blob:; worker-src 'self' blob:; base-uri 'self'" />
+    <meta name="theme-color" content="#F5F6FA" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="mask-icon" href="/logo-mono.svg" color="#4880FF" />
+    <title>Prospect Scrap — AI-powered OCR for higher-education recruitment</title>
+    <meta name="description" content="Turn paper cards into clean, searchable data in seconds. AI-powered OCR for university admissions counselors and recruiters." />
+    <meta name="author" content="Prospect Scrap" />
 
-    <meta property="og:title" content="Prospect Scrap - AI Business Card Scanner" />
-    <meta property="og:description" content="Intelligent OCR platform for extracting and organizing contact information from business cards and prospect forms" />
+    <meta property="og:title" content="Prospect Scrap" />
+    <meta property="og:description" content="Turn paper cards into clean, searchable data in seconds." />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="https://lovable.dev/opengraph-image-p98pqg.png" />
 
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:site" content="@lovable_dev" />
-    <meta name="twitter:image" content="https://lovable.dev/opengraph-image-p98pqg.png" />
+    <meta name="twitter:card" content="summary" />
   </head>
 
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if ('serviceWorker' in navigator && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('/sw.js').catch(function (err) {
+            console.warn('SW registration failed:', err);
+          });
+        });
+      }
+    </script>
   </body>
 </html>

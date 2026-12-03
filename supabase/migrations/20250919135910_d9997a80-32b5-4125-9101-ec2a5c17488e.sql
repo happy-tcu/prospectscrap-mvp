@@ -1,3 +1,12 @@
+-- Timestamp trigger function (defined here so this migration's trigger can reference it)
+CREATE OR REPLACE FUNCTION public.update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public;
+
 -- Create contacts table for business card information
 CREATE TABLE public.contacts (
   id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,

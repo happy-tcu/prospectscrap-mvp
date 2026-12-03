@@ -1,5 +1,5 @@
 -- Create contacts table for storing business card and prospect card data
-CREATE TABLE public.contacts (
+CREATE TABLE IF NOT EXISTS public.contacts (
   id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
   user_id UUID NOT NULL,
   
@@ -44,25 +44,29 @@ CREATE TABLE public.contacts (
 -- Enable Row Level Security
 ALTER TABLE public.contacts ENABLE ROW LEVEL SECURITY;
 
--- Create RLS policies for user access
-CREATE POLICY "Users can view their own contacts" 
-ON public.contacts 
-FOR SELECT 
+-- Create RLS policies for user access (drop-if-exists for idempotency)
+DROP POLICY IF EXISTS "Users can view their own contacts" ON public.contacts;
+CREATE POLICY "Users can view their own contacts"
+ON public.contacts
+FOR SELECT
 USING (auth.uid() = user_id);
 
-CREATE POLICY "Users can create their own contacts" 
-ON public.contacts 
-FOR INSERT 
+DROP POLICY IF EXISTS "Users can create their own contacts" ON public.contacts;
+CREATE POLICY "Users can create their own contacts"
+ON public.contacts
+FOR INSERT
 WITH CHECK (auth.uid() = user_id);
 
-CREATE POLICY "Users can update their own contacts" 
-ON public.contacts 
-FOR UPDATE 
+DROP POLICY IF EXISTS "Users can update their own contacts" ON public.contacts;
+CREATE POLICY "Users can update their own contacts"
+ON public.contacts
+FOR UPDATE
 USING (auth.uid() = user_id);
 
-CREATE POLICY "Users can delete their own contacts" 
-ON public.contacts 
-FOR DELETE 
+DROP POLICY IF EXISTS "Users can delete their own contacts" ON public.contacts;
+CREATE POLICY "Users can delete their own contacts"
+ON public.contacts
+FOR DELETE
 USING (auth.uid() = user_id);
 
 -- Create function to update timestamps
@@ -75,14 +79,15 @@ END;
 $$ LANGUAGE plpgsql SET search_path = public;
 
 -- Create trigger for automatic timestamp updates
+DROP TRIGGER IF EXISTS update_contacts_updated_at ON public.contacts;
 CREATE TRIGGER update_contacts_updated_at
 BEFORE UPDATE ON public.contacts
 FOR EACH ROW
 EXECUTE FUNCTION public.update_updated_at_column();
 
 -- Add indexes for better performance
-CREATE INDEX idx_contacts_user_id ON public.contacts(user_id);
-CREATE INDEX idx_contacts_card_type ON public.contacts(card_type);
-CREATE INDEX idx_contacts_created_at ON public.contacts(created_at);
-CREATE INDEX idx_contacts_full_name ON public.contacts(full_name);
-CREATE INDEX idx_contacts_company ON public.contacts(company);
+CREATE INDEX IF NOT EXISTS idx_contacts_user_id ON public.contacts(user_id);
+CREATE INDEX IF NOT EXISTS idx_contacts_card_type ON public.contacts(card_type);
+CREATE INDEX IF NOT EXISTS idx_contacts_created_at ON public.contacts(created_at);
+CREATE INDEX IF NOT EXISTS idx_contacts_full_name ON public.contacts(full_name);
+CREATE INDEX IF NOT EXISTS idx_contacts_company ON public.contacts(company);
