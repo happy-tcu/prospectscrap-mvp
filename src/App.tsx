@@ -25,6 +25,9 @@ const App = () => (
         <BrowserRouter>
           <Routes>
             <Route path="/join/:token" element={<JoinProgram />} />
+            {import.meta.env.DEV && (
+              <Route path="/__preview" element={<AppShell><Dashboard /></AppShell>} />
+            )}
             <Route
               path="*"
               element={

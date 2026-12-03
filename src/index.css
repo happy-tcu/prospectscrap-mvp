@@ -2,116 +2,129 @@
 @tailwind components;
 @tailwind utilities;
 
-/* DashStack-inspired design system:
-   light-first, cool-grey canvas, bright blue primary, soft rounded cards, Nunito Sans. */
+/* Folio editorial design system (remixed from the "Folio" data-visualization template):
+   lavender paper, ink type, violet band, Geist + Geist Mono, hairline rules, square corners. */
 
 @layer base {
   :root {
-    /* App background #F5F6FA */
-    --background: 225 25% 97%;
-    --foreground: 220 9% 13%;
+    /* paper #E8E6EF, ink #121116 */
+    --background: 253 16% 92%;
+    --foreground: 252 13% 8%;
 
-    /* Cards and surfaces are white #FFFFFF */
-    --card: 0 0% 100%;
-    --card-foreground: 220 9% 13%;
+    /* paper-raised #F4F3F8 */
+    --card: 252 24% 96%;
+    --card-foreground: 252 13% 8%;
+    --popover: 252 24% 96%;
+    --popover-foreground: 252 13% 8%;
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 220 9% 13%;
-
-    /* Primary #4880FF */
-    --primary: 220 100% 64%;
+    /* violet-ink #5A3BE6 */
+    --primary: 251 77% 57%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 225 25% 97%;
-    --secondary-foreground: 220 9% 13%;
+    --secondary: 252 24% 96%;
+    --secondary-foreground: 252 13% 8%;
 
-    --muted: 225 25% 97%;
-    --muted-foreground: 0 0% 49%;
+    /* ink-3 #625F6B */
+    --muted: 252 20% 89%;
+    --muted-foreground: 255 6% 40%;
 
-    --accent: 220 100% 96%;
-    --accent-foreground: 220 100% 40%;
+    /* violet-100 #E4DFFC */
+    --accent: 251 89% 93%;
+    --accent-foreground: 251 77% 45%;
+    --accent-soft: 251 89% 93%;
+    --accent-ring: 251 77% 57%;
 
-    --accent-soft: 220 100% 96%;
-    --accent-ring: 220 100% 64%;
-
-    /* Success #00B69B */
-    --success: 171 100% 36%;
+    --success: 171 100% 30%;
     --success-foreground: 0 0% 100%;
-    /* Warning #FFA756 */
-    --warning: 25 100% 67%;
-    --warning-foreground: 220 9% 13%;
-    /* Destructive #EF3826 */
-    --destructive: 7 86% 54%;
+    --warning: 39 87% 55%;
+    --warning-foreground: 252 13% 8%;
+    /* vermilion #E2492C */
+    --destructive: 10 76% 53%;
     --destructive-foreground: 0 0% 100%;
-    /* Info #6226EF */
-    --info: 258 86% 54%;
+    --info: 251 77% 57%;
     --info-foreground: 0 0% 100%;
 
-    /* Border #E0E0E0 */
-    --border: 0 0% 88%;
-    --input: 0 0% 88%;
-    --ring: 220 100% 64%;
+    /* rule #B8B4C4 */
+    --border: 255 12% 74%;
+    --input: 255 12% 74%;
+    --ring: 251 77% 57%;
 
-    --radius: 0.5rem;
+    --radius: 2px;
 
-    /* Sidebar white #FFFFFF */
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 220 9% 13%;
-    --sidebar-primary: 220 100% 64%;
+    /* Folio-specific tokens */
+    --band: 250 90% 64%;          /* #6C50F6 top band */
+    --band-foreground: 0 0% 100%;
+    --ink-2: 254 7% 30%;          /* #4A4752 */
+    --series-a: 251 100% 69%;     /* violet #7C63FF */
+    --series-b: 10 76% 53%;       /* vermilion #E2492C */
+    --series-c: 289 65% 57%;      /* magenta #C04BD9 */
+    --series-tint: 251 91% 83%;   /* #B9ABFB */
+    --neutral-data: 256 16% 82%;  /* #CFCBD9 */
+
+    --sidebar-background: 252 24% 96%;
+    --sidebar-foreground: 252 13% 8%;
+    --sidebar-primary: 251 77% 57%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 100% 97%;
-    --sidebar-accent-foreground: 220 100% 40%;
-    --sidebar-border: 0 0% 88%;
-    --sidebar-ring: 220 100% 64%;
+    --sidebar-accent: 251 89% 93%;
+    --sidebar-accent-foreground: 251 77% 45%;
+    --sidebar-border: 255 12% 74%;
+    --sidebar-ring: 251 77% 57%;
   }
 
+  /* Night edition */
   .dark {
-    /* Lighter dark — slate, not near-black */
-    --background: 220 18% 16%;
-    --foreground: 210 20% 96%;
+    --background: 230 14% 8%;
+    --foreground: 255 22% 93%;
 
-    --card: 220 16% 20%;
-    --card-foreground: 210 20% 96%;
+    --card: 227 14% 13%;
+    --card-foreground: 255 22% 93%;
+    --popover: 227 14% 13%;
+    --popover-foreground: 255 22% 93%;
 
-    --popover: 220 16% 20%;
-    --popover-foreground: 210 20% 96%;
+    --primary: 230 100% 78%;
+    --primary-foreground: 230 14% 8%;
 
-    --primary: 220 100% 68%;
-    --primary-foreground: 220 30% 12%;
+    --secondary: 227 14% 13%;
+    --secondary-foreground: 255 22% 93%;
 
-    --secondary: 220 14% 24%;
-    --secondary-foreground: 210 20% 96%;
+    --muted: 228 12% 17%;
+    --muted-foreground: 259 8% 61%;
 
-    --muted: 220 14% 24%;
-    --muted-foreground: 215 15% 72%;
+    --accent: 231 26% 16%;
+    --accent-foreground: 230 100% 82%;
+    --accent-soft: 231 26% 16%;
+    --accent-ring: 230 100% 78%;
 
-    --accent: 220 14% 24%;
-    --accent-foreground: 210 20% 96%;
+    --success: 171 70% 48%;
+    --success-foreground: 230 14% 8%;
+    --warning: 39 87% 62%;
+    --warning-foreground: 230 14% 8%;
+    --destructive: 12 100% 67%;
+    --destructive-foreground: 230 14% 8%;
+    --info: 230 100% 78%;
+    --info-foreground: 230 14% 8%;
 
-    --accent-soft: 220 40% 26%;
-    --accent-ring: 220 100% 68%;
+    --border: 231 10% 25%;
+    --input: 231 10% 25%;
+    --ring: 230 100% 78%;
 
-    --success: 171 80% 48%;
-    --success-foreground: 220 30% 12%;
-    --warning: 25 100% 70%;
-    --warning-foreground: 220 30% 12%;
-    --destructive: 7 80% 60%;
-    --destructive-foreground: 210 20% 96%;
-    --info: 258 86% 68%;
-    --info-foreground: 210 20% 96%;
+    --band: 39 87% 62%;           /* #F2B84B amber band */
+    --band-foreground: 230 14% 8%;
+    --ink-2: 254 11% 74%;
+    --series-a: 230 100% 78%;
+    --series-b: 12 100% 67%;
+    --series-c: 294 76% 74%;
+    --series-tint: 232 35% 36%;
+    --neutral-data: 231 10% 25%;
 
-    --border: 220 12% 28%;
-    --input: 220 14% 24%;
-    --ring: 220 100% 68%;
-
-    --sidebar-background: 220 16% 20%;
-    --sidebar-foreground: 210 20% 96%;
-    --sidebar-primary: 220 100% 68%;
-    --sidebar-primary-foreground: 220 30% 12%;
-    --sidebar-accent: 220 14% 26%;
-    --sidebar-accent-foreground: 210 20% 96%;
-    --sidebar-border: 220 12% 28%;
-    --sidebar-ring: 220 100% 68%;
+    --sidebar-background: 227 14% 13%;
+    --sidebar-foreground: 255 22% 93%;
+    --sidebar-primary: 230 100% 78%;
+    --sidebar-primary-foreground: 230 14% 8%;
+    --sidebar-accent: 231 26% 16%;
+    --sidebar-accent-foreground: 230 100% 82%;
+    --sidebar-border: 231 10% 25%;
+    --sidebar-ring: 230 100% 78%;
   }
 }
 
@@ -121,7 +134,7 @@
   }
 
   html {
-    font-family: 'Nunito Sans', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    font-family: 'Geist', 'Inter', 'Helvetica Neue', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   }
 
   body {
@@ -129,19 +142,24 @@
   }
 
   h1, h2, h3 {
-    letter-spacing: -0.01em;
+    letter-spacing: -0.025em;
+    font-weight: 400;
   }
 
   h1 {
-    @apply text-3xl md:text-4xl font-bold;
+    @apply text-4xl md:text-5xl leading-[1.05];
   }
 
   h2 {
-    @apply text-2xl md:text-3xl font-bold;
+    @apply text-2xl md:text-3xl leading-tight;
   }
 
   h3 {
-    @apply text-lg md:text-xl font-semibold;
+    @apply text-lg md:text-xl;
+  }
+
+  .tabular, td, th {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -151,9 +169,26 @@
     @apply inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-2.5 py-0.5 text-xs font-medium text-muted-foreground;
   }
 
-  /* Surface helper — soft elevated card */
+  /* Surface helper: flat raised paper with a hairline */
   .surface {
-    @apply rounded-2xl border border-border/80 bg-card shadow-card;
+    @apply rounded-sm border border-border bg-card;
+  }
+
+  /* Folio editorial primitives */
+  .eyebrow {
+    @apply text-xs text-muted-foreground;
+  }
+  .fig-label {
+    @apply font-mono text-[11px] uppercase tracking-wide text-muted-foreground;
+  }
+  .fig-caption {
+    @apply text-sm text-foreground/80;
+  }
+  .fig-source {
+    @apply font-mono text-xs text-muted-foreground;
+  }
+  .rule-top {
+    @apply border-t border-foreground/80;
   }
 }
 

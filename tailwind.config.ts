@@ -15,7 +15,7 @@ export default {
     extend: {
       fontFamily: {
         sans: [
-          'Nunito Sans',
+          'Geist',
           'Inter',
           'ui-sans-serif',
           'system-ui',
@@ -26,6 +26,7 @@ export default {
           'Arial',
           'sans-serif',
         ],
+        mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -75,6 +76,18 @@ export default {
           DEFAULT: "hsl(var(--info))",
           foreground: "hsl(var(--info-foreground))",
         },
+        band: {
+          DEFAULT: "hsl(var(--band))",
+          foreground: "hsl(var(--band-foreground))",
+        },
+        "ink-2": "hsl(var(--ink-2))",
+        series: {
+          a: "hsl(var(--series-a))",
+          b: "hsl(var(--series-b))",
+          c: "hsl(var(--series-c))",
+          tint: "hsl(var(--series-tint))",
+          neutral: "hsl(var(--neutral-data))",
+        },
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",
           foreground: "hsl(var(--sidebar-foreground))",
@@ -87,15 +100,17 @@ export default {
         },
       },
       boxShadow: {
-        card: "0 4px 20px rgba(0, 0, 0, 0.05)",
-        "card-hover": "0 8px 28px rgba(0, 0, 0, 0.08)",
-        soft: "0 4px 20px rgba(0, 0, 0, 0.05)",
+        card: "none",
+        "card-hover": "none",
+        soft: "none",
       },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
-        "2xl": "1rem",
+        xl: "var(--radius)",
+        "2xl": "var(--radius)",
+        "3xl": "var(--radius)",
       },
       keyframes: {
         "accordion-down": {

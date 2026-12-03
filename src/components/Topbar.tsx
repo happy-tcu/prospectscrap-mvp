@@ -32,13 +32,13 @@ const Topbar = () => {
   const initial = (email[0] ?? '?').toUpperCase();
 
   return (
-    <header className="h-20 shrink-0 bg-card/95 backdrop-blur-sm border-b border-border sticky top-0 z-30 flex items-center gap-3 px-4 md:px-8">
+    <header className="h-12 shrink-0 bg-band text-band-foreground sticky top-0 z-30 flex items-center gap-3 px-4 md:px-8">
       {/* Mobile hamburger */}
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <Button
           variant="ghost"
           size="icon"
-          className="md:hidden"
+          className="md:hidden text-band-foreground hover:bg-white/10 hover:text-band-foreground"
           aria-label="Open navigation"
           onClick={() => setMobileOpen(true)}
         >
@@ -53,7 +53,7 @@ const Topbar = () => {
       {/* Search (temporary no-op) */}
       <div className="flex-1 max-w-md">
         <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 opacity-70" />
           {/* TODO: wire to contacts search */}
           <input
             type="search"
@@ -65,7 +65,7 @@ const Topbar = () => {
               console.log('[topbar search]', e.target.value);
             }}
             placeholder="Search"
-            className="h-10 w-full rounded-full bg-[#F5F6FA] dark:bg-muted pl-11 pr-4 text-sm outline-none focus:ring-2 focus:ring-primary/30 placeholder:text-muted-foreground"
+            className="h-8 w-full rounded-sm bg-transparent border border-white/40 dark:border-black/30 pl-9 pr-3 text-xs outline-none focus:border-white dark:focus:border-black placeholder:text-band-foreground/70"
           />
         </div>
       </div>
@@ -74,28 +74,28 @@ const Topbar = () => {
         <Button
           variant="outline"
           size="sm"
-          className="hidden sm:inline-flex gap-1.5 text-primary border-primary/30 hover:bg-primary/5"
+          className="hidden sm:inline-flex h-8 gap-1.5 rounded-sm bg-transparent text-band-foreground border-white/50 dark:border-black/30 hover:bg-white/10 hover:text-band-foreground"
           onClick={() => window.dispatchEvent(new CustomEvent('prospectscrap:open-feedback'))}
         >
           <Sparkles className="h-4 w-4" />
           Feedback
         </Button>
-        <Button variant="ghost" size="icon" aria-label="Notifications" className="relative">
-          <Bell className="h-5 w-5" />
-          <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-destructive ring-2 ring-card" />
+        <Button variant="ghost" size="icon" aria-label="Notifications" className="relative h-8 w-8 text-band-foreground hover:bg-white/10 hover:text-band-foreground">
+          <Bell className="h-4 w-4" />
+          <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-destructive ring-2 ring-band" />
         </Button>
         <ThemeToggle />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex items-center gap-2 pl-1 pr-3 py-1 rounded-full hover:bg-muted transition-colors"
+              className="flex items-center gap-2 pl-1 pr-2 py-0.5 rounded-sm hover:bg-white/10 transition-colors"
               aria-label="Account menu"
             >
-              <span className="w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-sm font-semibold">
+              <span className="w-6 h-6 rounded-full bg-band-foreground text-band flex items-center justify-center text-[11px] font-semibold">
                 {initial}
               </span>
-              <span className="hidden sm:inline text-sm font-medium text-foreground max-w-[160px] truncate">
+              <span className="hidden sm:inline text-xs text-band-foreground max-w-[160px] truncate">
                 {email}
               </span>
             </button>

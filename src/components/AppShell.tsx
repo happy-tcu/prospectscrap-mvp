@@ -9,7 +9,7 @@ type AppShellProps = {
 const AppShell = ({ children }: AppShellProps) => {
   return (
     <div className="min-h-screen bg-background flex">
-      <div className="hidden md:block">
+      <div className="hidden md:block sticky top-0 h-screen">
         <Sidebar />
       </div>
       <div className="flex-1 flex flex-col min-w-0">

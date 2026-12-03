@@ -15,8 +15,9 @@ export const ThemeToggle = () => {
   return (
     <Button
       type="button"
-      variant="outline"
+      variant="ghost"
       size="icon"
+      className="h-8 w-8 text-band-foreground hover:bg-white/10 hover:text-band-foreground"
       onClick={cycleTheme}
       aria-label={labels[theme]}
       title={labels[theme]}

@@ -1,19 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend, BarChart, Bar,
-} from 'recharts';
-import {
-  Users, CreditCard, GraduationCap, TrendingUp, TrendingDown,
-  ArrowUpRight, Scan, Calendar, Building2, Trophy, Globe, Download,
-} from '@/lib/icons';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Scan, Download, ArrowUpRight } from '@/lib/icons';
 import { supabase } from '@/integrations/supabase/client';
 import { useProgram } from '@/contexts/ProgramContext';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  SectionLabel, Figure, Segmented, DataTable, KpiStrip, UnitMatrix, StackedBar,
+  Dumbbell, Columns, Heatmap, SERIES, type UnitItem, type Part, type DumbbellRow,
+} from '@/components/folio/Folio';
+import { cn } from '@/lib/utils';
 
 type Contact = {
   id: string;
@@ -32,50 +27,65 @@ type Contact = {
 
 type RangeKey = '7' | '30' | '90' | 'all';
 const RANGE_DAYS: Record<RangeKey, number | null> = { '7': 7, '30': 30, '90': 90, all: null };
+const RANGE_LABEL: Record<RangeKey, string> = { '7': 'last 7 days', '30': 'last 30 days', '90': 'last 90 days', all: 'all time' };
 
-const BLUE = '#4880FF';
-const GREEN = '#00B69B';
-const PURPLE = '#6226EF';
-const ORANGE = '#FFA756';
+type GroupKey = 'all' | 'event' | 'country' | 'type';
+type CountrySort = 'name' | 'count' | 'share' | 'last';
+type DumbbellSort = 'curr' | 'change' | 'prev';
+
+const MAX_SQUARES = 600;
+const DAY = 86_400_000;
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const fmtDate = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`;
+const fmtNum = (n: number) => n.toLocaleString();
+const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
 
-const greeting = () => {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
-};
+const eventOf = (c: Contact) => c.event_name?.trim() || 'Untagged';
+const countryOf = (c: Contact) => (c.country || c.country_of_citizenship || '').trim() || 'Unknown';
+const schoolOf = (c: Contact) => (c.school_name || c.current_school || '').trim();
+const typeOf = (c: Contact) =>
+  c.card_type === 'business_card' ? 'Business card' : c.card_type === 'prospect_card' ? 'Prospect card' : 'Other';
+
 const firstName = (email: string) => {
-  if (!email) return 'there';
-  const local = email.split('@')[0] || '';
-  const tok = local.split(/[._-]/)[0] || local;
-  return tok ? tok[0].toUpperCase() + tok.slice(1) : 'there';
+  const tok = (email.split('@')[0] || '').split(/[._-]/)[0] || '';
+  return tok ? tok[0].toUpperCase() + tok.slice(1) : '';
+};
+
+const countBy = (rows: Contact[], key: (c: Contact) => string) => {
+  const m = new Map<string, number>();
+  for (const c of rows) m.set(key(c), (m.get(key(c)) ?? 0) + 1);
+  return Array.from(m.entries()).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
 };
 
 const Dashboard = () => {
   const navigate = useNavigate();
+  const { currentProgramId } = useProgram();
   const [loading, setLoading] = useState(true);
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [email, setEmail] = useState('');
   const [range, setRange] = useState<RangeKey>('30');
-  const [email, setEmail] = useState<string>('');
-  const { currentProgramId } = useProgram();
+  const [group, setGroup] = useState<GroupKey>('all');
+  const [cSort, setCSort] = useState<{ key: CountrySort; dir: 1 | -1 }>({ key: 'count', dir: -1 });
+  const [dSort, setDSort] = useState<DumbbellSort>('curr');
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? ''));
     (async () => {
       setLoading(true);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       let query = (supabase as any)
         .from('contacts')
         .select('id, card_type, created_at, full_name, email, company, event_name, school_name, current_school, source_user, country, country_of_citizenship')
         .order('created_at', { ascending: false })
         .limit(5000);
-      if (currentProgramId) {
-        query = query.eq('program_id', currentProgramId);
-      } else {
-        query = query.is('program_id', null);
+      query = currentProgramId ? query.eq('program_id', currentProgramId) : query.is('program_id', null);
+      if (import.meta.env.DEV && window.location.pathname.startsWith('/__preview')) {
+        const { makeFixtureContacts } = await import('@/dev/fixtures');
+        setContacts(makeFixtureContacts() as Contact[]);
+        setLoading(false);
+        return;
       }
       const { data, error } = await query;
       if (!error && data) setContacts(data as Contact[]);
@@ -83,617 +93,472 @@ const Dashboard = () => {
     })();
   }, [currentProgramId]);
 
+  const today = startOfDay(new Date());
+
   const scoped = useMemo(() => {
     const days = RANGE_DAYS[range];
     if (days == null) return contacts;
-    const cutoff = addDays(startOfDay(new Date()), -(days - 1));
+    const cutoff = addDays(today, -(days - 1));
     return contacts.filter((c) => new Date(c.created_at) >= cutoff);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contacts, range]);
 
-  const stats = useMemo(() => {
-    const today = startOfDay(new Date());
-    const weekStart = addDays(today, -6);
-    const prevWeekStart = addDays(today, -13);
-    const prevWeekEnd = addDays(today, -7);
-    const isTs = (s: string) => new Date(s);
-    const inRange = (s: string, a: Date, b: Date) => {
-      const t = isTs(s);
-      return t >= a && t <= b;
-    };
-    const total = contacts.length;
-    const today_ = contacts.filter((c) => startOfDay(isTs(c.created_at)).getTime() === today.getTime()).length;
-    const thisWeek = contacts.filter((c) => inRange(c.created_at, weekStart, addDays(today, 1))).length;
-    const prevWeek = contacts.filter((c) => inRange(c.created_at, prevWeekStart, prevWeekEnd)).length;
-    const weekDelta = prevWeek === 0 ? (thisWeek > 0 ? 100 : 0) : Math.round(((thisWeek - prevWeek) / prevWeek) * 100);
-    const business = contacts.filter((c) => c.card_type === 'business_card').length;
-    const prospect = contacts.filter((c) => c.card_type === 'prospect_card').length;
-    return { total, today_, thisWeek, weekDelta, business, prospect };
-  }, [contacts]);
+  /* ---- KPIs ---- */
+  const kpi = useMemo(() => {
+    const weekStart = addDays(today, -6).getTime();
+    const prevStart = addDays(today, -13).getTime();
+    let thisWeek = 0, prevWeek = 0;
+    for (const c of contacts) {
+      const t = new Date(c.created_at).getTime();
+      if (t >= weekStart) thisWeek++;
+      else if (t >= prevStart) prevWeek++;
+    }
+    const schools = new Set(scoped.map(schoolOf).filter(Boolean)).size;
+    const countries = new Set(scoped.map(countryOf).filter((c) => c !== 'Unknown')).size;
+    const events = new Set(scoped.map(eventOf).filter((e) => e !== 'Untagged')).size;
+    const delta = prevWeek ? Math.round(((thisWeek - prevWeek) / prevWeek) * 100) : null;
+    return { thisWeek, prevWeek, delta, schools, countries, events };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contacts, scoped]);
 
-  const seriesLen = range === '7' ? 7 : range === '30' ? 30 : range === '90' ? 90 : 14;
-  const dailySeries = useMemo(() => {
-    const today = startOfDay(new Date());
-    const days = Array.from({ length: seriesLen }).map((_, i) => addDays(today, i - (seriesLen - 1)));
-    return days.map((d) => {
-      const count = contacts.filter((c) => startOfDay(new Date(c.created_at)).getTime() === d.getTime()).length;
-      return { date: fmtDate(d), count };
+  /* ---- Unit matrix ---- */
+  const perSquare = Math.max(1, Math.ceil(scoped.length / MAX_SQUARES));
+  const units: UnitItem[] = useMemo(() => {
+    const weekStart = addDays(today, -6).getTime();
+    const key = group === 'event' ? eventOf : group === 'country' ? countryOf : group === 'type' ? typeOf : () => 'All';
+    const out: UnitItem[] = [];
+    // Sample every Nth contact when there are more than MAX_SQUARES, preserving group mix.
+    const sorted = [...scoped].sort((a, b) => key(a).localeCompare(key(b)));
+    for (let i = 0; i < sorted.length; i += perSquare) {
+      const c = sorted[i];
+      out.push({ id: c.id, group: key(c), highlight: new Date(c.created_at).getTime() >= weekStart });
+    }
+    if (group === 'all') out.sort((a, b) => Number(a.highlight) - Number(b.highlight));
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scoped, group, perSquare]);
+
+  /* ---- Composition by event ---- */
+  const eventParts: Part[] = useMemo(() => {
+    const all = countBy(scoped, eventOf);
+    const tagged = all.filter((p) => p.name !== 'Untagged');
+    const untagged = all.find((p) => p.name === 'Untagged')?.value ?? 0;
+    const top = tagged.slice(0, 4);
+    const other = tagged.slice(4).reduce((s, p) => s + p.value, 0) + untagged;
+    return other ? [...top, { name: tagged.length > 4 ? 'Other' : 'Untagged', value: other }] : top;
+  }, [scoped]);
+
+  /* ---- Countries table ---- */
+  const countryRows = useMemo(() => {
+    const m = new Map<string, { count: number; last: number }>();
+    for (const c of scoped) {
+      const k = countryOf(c);
+      const t = new Date(c.created_at).getTime();
+      const cur = m.get(k) ?? { count: 0, last: 0 };
+      m.set(k, { count: cur.count + 1, last: Math.max(cur.last, t) });
+    }
+    const rows = Array.from(m.entries()).map(([name, v]) => ({ name, count: v.count, share: pct(v.count, scoped.length), last: v.last }));
+    const { key, dir } = cSort;
+    rows.sort((a, b) => {
+      const av = key === 'name' ? a.name : key === 'last' ? a.last : key === 'share' ? a.share : a.count;
+      const bv = key === 'name' ? b.name : key === 'last' ? b.last : key === 'share' ? b.share : b.count;
+      return (av < bv ? -1 : av > bv ? 1 : 0) * dir;
     });
+    return rows.slice(0, 8);
+  }, [scoped, cSort]);
+
+  /* ---- Period-over-period by event ---- */
+  const periodDays = RANGE_DAYS[range] ?? 30;
+  const dumbbell: DumbbellRow[] = useMemo(() => {
+    const currStart = addDays(today, -(periodDays - 1)).getTime();
+    const prevStart = currStart - periodDays * DAY;
+    const m = new Map<string, DumbbellRow>();
+    for (const c of contacts) {
+      const t = new Date(c.created_at).getTime();
+      if (t < prevStart) continue;
+      const k = eventOf(c);
+      const r = m.get(k) ?? { name: k, prev: 0, curr: 0 };
+      if (t >= currStart) r.curr++; else r.prev++;
+      m.set(k, r);
+    }
+    const rows = Array.from(m.values())
+      .sort((a, b) => Math.max(b.prev, b.curr) - Math.max(a.prev, a.curr))
+      .slice(0, 8);
+    rows.sort((a, b) =>
+      dSort === 'curr' ? b.curr - a.curr : dSort === 'prev' ? b.prev - a.prev : (b.curr - b.prev) - (a.curr - a.prev)
+    );
+    return rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contacts, periodDays, dSort]);
+
+  /* ---- Rhythm ---- */
+  const seriesLen = RANGE_DAYS[range] ?? 60;
+  const daily = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const c of contacts) {
+      const k = startOfDay(new Date(c.created_at)).getTime();
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return Array.from({ length: seriesLen }).map((_, i) => {
+      const d = addDays(today, i - (seriesLen - 1));
+      return { label: fmtDate(d), value: counts.get(d.getTime()) ?? 0 };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contacts, seriesLen]);
 
-  const topBy = (key: keyof Contact, n = 5) => {
-    const counts = new Map<string, number>();
-    for (const c of scoped) {
-      const v = (c[key] as string | null)?.trim();
-      if (!v) continue;
-      counts.set(v, (counts.get(v) ?? 0) + 1);
-    }
-    return Array.from(counts.entries())
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, n);
-  };
-
-  const topEvents = useMemo(() => topBy('event_name'), [scoped]);
-  const topSchools = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const c of scoped) {
-      const v = (c.school_name || c.current_school || '').trim();
-      if (!v) continue;
-      counts.set(v, (counts.get(v) ?? 0) + 1);
-    }
-    return Array.from(counts.entries())
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
-  }, [scoped]);
-  const topCounselors = useMemo(() => topBy('source_user'), [scoped]);
-
-  const topCountries = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const c of scoped) {
-      const v = (c.country || c.country_of_citizenship || '').trim();
-      if (!v) continue;
-      counts.set(v, (counts.get(v) ?? 0) + 1);
-    }
-    return Array.from(counts.entries())
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 5);
-  }, [scoped]);
-
-  // 7 × 24 heatmap: [dayOfWeek][hourOfDay]
-  const heatmap = useMemo(() => {
-    const grid: number[][] = Array.from({ length: 7 }, () => new Array(24).fill(0));
+  const heat = useMemo(() => {
+    const grid = Array.from({ length: 7 }, () => new Array(24).fill(0) as number[]);
     let max = 0;
     for (const c of scoped) {
       const d = new Date(c.created_at);
-      const v = ++grid[d.getDay()][d.getHours()];
-      if (v > max) max = v;
+      max = Math.max(max, ++grid[d.getDay()][d.getHours()]);
     }
-    return { grid, max };
+    let peak = { d: 0, h: 0, v: 0 };
+    grid.forEach((row, d) => row.forEach((v, h) => { if (v > peak.v) peak = { d, h, v }; }));
+    return { grid, max, peak };
   }, [scoped]);
 
-  const handleExportPdf = () => window.print();
+  const recent = contacts.slice(0, 8);
+  const name = firstName(email);
+  const total = scoped.length;
+  const topEvent = eventParts.find((p) => p.name !== 'Other' && p.name !== 'Untagged');
+  const topCountry = countryRows.length ? [...countryRows].sort((a, b) => b.count - a.count)[0] : null;
+  const biggestGain = [...dumbbell].sort((a, b) => (b.curr - b.prev) - (a.curr - a.prev))[0];
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const source = `Source: Prospect Scrap contacts, ${currentProgramId ? 'program workspace' : 'personal workspace'}, n = ${fmtNum(total)}`;
 
-  const weekdaySeries = useMemo(() => {
-    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const counts = new Array(7).fill(0);
-    for (const c of scoped) counts[new Date(c.created_at).getDay()]++;
-    return names.map((n, i) => ({ day: n, count: counts[i] }));
-  }, [scoped]);
-
-  const typeSplit = useMemo(
-    () => [
-      { name: 'Business', value: stats.business, color: BLUE },
-      { name: 'Prospect', value: stats.prospect, color: PURPLE },
-    ],
-    [stats.business, stats.prospect]
-  );
-
-  const recent = contacts.slice(0, 6);
-
-  return (
-    <div className="space-y-6">
-      {/* Hero */}
-      <div
-        className="relative overflow-hidden rounded-2xl p-6 md:p-8 text-white shadow-card"
-        style={{
-          background:
-            'linear-gradient(135deg, #0B1430 0%, #1b2447 55%, #2b1b5b 100%)',
-        }}
+  const sortHeader = (key: CountrySort, label: string, align: 'left' | 'right' = 'right') => (
+    <th className={cn('py-2.5 font-normal', align === 'left' ? 'text-left' : 'text-right')}>
+      <button
+        type="button"
+        onClick={() => setCSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : key === 'name' ? 1 : -1 }))}
+        className="inline-flex items-center gap-1 hover:text-foreground"
+        aria-label={`Sort by ${label}`}
       >
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background:
-              'radial-gradient(500px 240px at 0% 0%, rgba(72,128,255,0.35), transparent 60%), radial-gradient(400px 220px at 100% 100%, rgba(98,38,239,0.30), transparent 60%)',
-          }}
-        />
-        <div className="relative flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
-          <div className="space-y-2 min-w-0">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 backdrop-blur-sm px-3 py-1 text-xs font-semibold">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#00B69B]" />
-              Dashboard
-            </div>
-            <h1 className="text-white text-3xl md:text-4xl font-bold tracking-tight">
-              {greeting()}, {firstName(email)}.
-            </h1>
-            <p className="text-white/70 text-sm md:text-base max-w-xl">
-              {loading
-                ? 'Loading your scan history…'
-                : stats.total === 0
-                ? 'No contacts yet — hit "New scan" to add the first one.'
-                : `You've captured ${stats.total.toLocaleString()} contact${stats.total === 1 ? '' : 's'} so far. Here's how the last ${range === 'all' ? 'few months' : range + ' days'} have been.`}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap print:hidden">
-            <ToggleGroup
-              type="single"
-              size="sm"
-              value={range}
-              onValueChange={(v) => v && setRange(v as RangeKey)}
-              className="rounded-lg border border-white/20 bg-white/5 backdrop-blur-sm p-1"
-            >
-              {(['7', '30', '90', 'all'] as const).map((k) => (
-                <ToggleGroupItem
-                  key={k}
-                  value={k}
-                  className="text-xs h-7 px-3 text-white/70 data-[state=on]:bg-white data-[state=on]:text-[#0B1430]"
-                >
-                  {k === 'all' ? 'All' : `${k}d`}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            <Button
-              onClick={handleExportPdf}
-              variant="outline"
-              size="sm"
-              className="gap-2 bg-white/5 border-white/20 text-white hover:bg-white/10 hover:text-white"
-            >
-              <Download className="h-4 w-4" />
-              <span className="hidden sm:inline">Export PDF</span>
-            </Button>
-            <Button onClick={() => navigate('/scan')} size="sm" className="gap-2 bg-white text-[#0B1430] hover:bg-white/90">
-              <Scan className="h-4 w-4" />
-              New scan
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Stat cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <StatCard
-          label="Total contacts"
-          value={loading ? null : stats.total}
-          icon={<Users className="h-5 w-5" style={{ color: BLUE }} />}
-          tint="rgba(72,128,255,0.12)"
-          trend={null}
-        />
-        <StatCard
-          label="This week"
-          value={loading ? null : stats.thisWeek}
-          icon={<TrendingUp className="h-5 w-5" style={{ color: GREEN }} />}
-          tint="rgba(0,182,155,0.12)"
-          trend={
-            loading
-              ? null
-              : {
-                  value: `${stats.weekDelta >= 0 ? '+' : ''}${stats.weekDelta}%`,
-                  positive: stats.weekDelta >= 0,
-                  label: 'vs last week',
-                }
-          }
-        />
-        <StatCard
-          label="Business cards"
-          value={loading ? null : stats.business}
-          icon={<CreditCard className="h-5 w-5" style={{ color: BLUE }} />}
-          tint="rgba(72,128,255,0.12)"
-          trend={null}
-        />
-        <StatCard
-          label="Prospect cards"
-          value={loading ? null : stats.prospect}
-          icon={<GraduationCap className="h-5 w-5" style={{ color: PURPLE }} />}
-          tint="rgba(98,38,239,0.12)"
-          trend={null}
-        />
-      </div>
-
-      {/* Charts row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2 rounded-2xl shadow-card border-border/60">
-          <CardHeader className="pb-2 flex-row items-center justify-between">
-            <CardTitle className="text-base">
-              Contacts scanned — last {seriesLen} days
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-64 w-full" />
-            ) : (
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={dailySeries} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="blueFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={BLUE} stopOpacity={0.35} />
-                        <stop offset="100%" stopColor={BLUE} stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <XAxis
-                      dataKey="date"
-                      tick={{ fontSize: 12, fill: '#7E7E7E' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 12, fill: '#7E7E7E' }}
-                      axisLine={false}
-                      tickLine={false}
-                      allowDecimals={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: 12,
-                        border: '1px solid #E0E0E0',
-                        boxShadow: '0 4px 20px rgba(0,0,0,0.05)',
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="count"
-                      stroke={BLUE}
-                      strokeWidth={2}
-                      fill="url(#blueFill)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-2xl shadow-card border-border/60">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Card type split</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-64 w-full" />
-            ) : stats.total === 0 ? (
-              <div className="h-64 flex items-center justify-center text-sm text-muted-foreground">
-                No contacts yet.
-              </div>
-            ) : (
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={typeSplit}
-                      innerRadius={55}
-                      outerRadius={85}
-                      paddingAngle={3}
-                      dataKey="value"
-                    >
-                      {typeSplit.map((e, i) => (
-                        <Cell key={i} fill={e.color} />
-                      ))}
-                    </Pie>
-                    <Legend
-                      verticalAlign="bottom"
-                      iconType="circle"
-                      wrapperStyle={{ fontSize: 12 }}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: 12,
-                        border: '1px solid #E0E0E0',
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Top-N lists + weekday bar */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <TopList
-          title="Top events"
-          icon={<Calendar className="h-4 w-4" style={{ color: BLUE }} />}
-          rows={topEvents}
-          color={BLUE}
-          emptyLabel="No event tags yet"
-        />
-        <TopList
-          title="Top schools"
-          icon={<Building2 className="h-4 w-4" style={{ color: PURPLE }} />}
-          rows={topSchools}
-          color={PURPLE}
-          emptyLabel="No schools captured yet"
-        />
-        <Card className="rounded-2xl shadow-card border-border/60">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Activity by weekday</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-48 w-full" />
-            ) : (
-              <div className="h-48">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={weekdaySeries} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                    <XAxis
-                      dataKey="day"
-                      tick={{ fontSize: 12, fill: '#7E7E7E' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 12, fill: '#7E7E7E' }}
-                      axisLine={false}
-                      tickLine={false}
-                      allowDecimals={false}
-                    />
-                    <Tooltip
-                      contentStyle={{ borderRadius: 12, border: '1px solid #E0E0E0' }}
-                      cursor={{ fill: 'rgba(72,128,255,0.08)' }}
-                    />
-                    <Bar dataKey="count" fill={GREEN} radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Heatmap + top countries */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2 rounded-2xl shadow-card border-border/60">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Scan activity — 24h × 7d</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-48 w-full" />
-            ) : (
-              <Heatmap grid={heatmap.grid} max={heatmap.max} />
-            )}
-          </CardContent>
-        </Card>
-        <TopList
-          title="Top countries"
-          icon={<Globe className="h-4 w-4" style={{ color: GREEN }} />}
-          rows={topCountries}
-          color={GREEN}
-          emptyLabel="No countries captured yet"
-        />
-      </div>
-
-      {topCounselors.length > 0 && (
-        <TopList
-          title="Top counselors (by scans)"
-          icon={<Trophy className="h-4 w-4" style={{ color: ORANGE }} />}
-          rows={topCounselors}
-          color={ORANGE}
-          emptyLabel=""
-        />
-      )}
-
-      {/* Recent contacts */}
-      <Card className="rounded-2xl shadow-card border-border/60">
-        <CardHeader className="pb-2 flex-row items-center justify-between">
-          <CardTitle className="text-base">Recent contacts</CardTitle>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate('/contacts')}
-            className="gap-1 text-primary"
-          >
-            View all
-            <ArrowUpRight className="h-4 w-4" />
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full" />
-              ))}
-            </div>
-          ) : recent.length === 0 ? (
-            <div className="py-10 text-center text-sm text-muted-foreground">
-              No contacts yet — hit <span className="font-medium text-foreground">New scan</span> to add the first one.
-            </div>
-          ) : (
-            <div className="divide-y divide-border">
-              {recent.map((c) => (
-                <div key={c.id} className="flex items-center justify-between py-3 text-sm">
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{c.full_name || '—'}</div>
-                    <div className="text-muted-foreground truncate">
-                      {c.email || c.company || c.event_name || ''}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span
-                      className="rounded-full px-2.5 py-0.5 text-xs font-medium"
-                      style={{
-                        backgroundColor:
-                          c.card_type === 'prospect_card' ? 'rgba(98,38,239,0.12)' : 'rgba(72,128,255,0.12)',
-                        color: c.card_type === 'prospect_card' ? PURPLE : BLUE,
-                      }}
-                    >
-                      {c.card_type === 'prospect_card' ? 'Prospect' : 'Business'}
-                    </span>
-                    <span className="text-xs text-muted-foreground w-16 text-right">
-                      {new Date(c.created_at).toLocaleDateString()}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+        {label}
+        <span className="font-mono text-[10px]">{cSort.key === key ? (cSort.dir === 1 ? '↑' : '↓') : '↕'}</span>
+      </button>
+    </th>
   );
-};
 
-type StatCardProps = {
-  label: string;
-  value: number | null;
-  icon: React.ReactNode;
-  tint: string;
-  trend: { value: string; positive: boolean; label: string } | null;
-};
-
-const StatCard = ({ label, value, icon, tint, trend }: StatCardProps) => (
-  <Card className="rounded-2xl shadow-card border-border/60">
-    <CardContent className="p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-sm text-muted-foreground font-semibold">{label}</div>
-          <div className="mt-2 text-3xl font-bold tracking-tight">
-            {value == null ? <Skeleton className="h-8 w-20" /> : value.toLocaleString()}
-          </div>
-          {trend && (
-            <div className="mt-2 flex items-center gap-1 text-xs font-medium">
-              {trend.positive ? (
-                <TrendingUp className="h-3.5 w-3.5 text-success" />
-              ) : (
-                <TrendingDown className="h-3.5 w-3.5 text-destructive" />
-              )}
-              <span className={trend.positive ? 'text-success' : 'text-destructive'}>{trend.value}</span>
-              <span className="text-muted-foreground">{trend.label}</span>
-            </div>
-          )}
-        </div>
-        <div
-          className="h-12 w-12 rounded-xl flex items-center justify-center shrink-0"
-          style={{ backgroundColor: tint }}
-        >
-          {icon}
-        </div>
-      </div>
-    </CardContent>
-  </Card>
-);
-
-type TopListProps = {
-  title: string;
-  icon: React.ReactNode;
-  rows: Array<{ name: string; count: number }>;
-  color: string;
-  emptyLabel: string;
-};
-
-const TopList = ({ title, icon, rows, color, emptyLabel }: TopListProps) => {
-  const max = rows.length ? rows[0].count : 1;
-  return (
-    <Card className="rounded-2xl shadow-card border-border/60">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base flex items-center gap-2">
-          <span
-            className="h-7 w-7 rounded-lg flex items-center justify-center"
-            style={{ backgroundColor: `${color}1F` }}
-          >
-            {icon}
-          </span>
-          {title}
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {rows.length === 0 ? (
-          <div className="py-8 text-center text-sm text-muted-foreground">
-            {emptyLabel}
-          </div>
-        ) : (
-          <ul className="space-y-3">
-            {rows.map((r) => (
-              <li key={r.name} className="text-sm">
-                <div className="flex items-center justify-between gap-3 mb-1">
-                  <span className="truncate font-medium">{r.name}</span>
-                  <span className="text-muted-foreground tabular-nums">{r.count}</span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${Math.max(6, (r.count / max) * 100)}%`,
-                      backgroundColor: color,
-                    }}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
-  );
-};
-
-type HeatmapProps = { grid: number[][]; max: number };
-
-const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const HOUR_LABELS = ['12a', '3a', '6a', '9a', '12p', '3p', '6p', '9p'];
-
-const Heatmap = ({ grid, max }: HeatmapProps) => {
-  if (max === 0) {
+  if (loading) {
     return (
-      <div className="h-48 flex items-center justify-center text-sm text-muted-foreground">
-        No activity in this range.
+      <div className="max-w-[1440px] mx-auto space-y-8">
+        <Skeleton className="h-40 w-2/3" />
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-72 w-full" />
       </div>
     );
   }
+
   return (
-    <div className="overflow-x-auto">
-      <div className="inline-grid gap-1" style={{ gridTemplateColumns: 'auto repeat(24, minmax(14px, 1fr))' }}>
-        <div />
-        {Array.from({ length: 24 }).map((_, h) => (
-          <div key={h} className="text-[10px] text-muted-foreground text-center">
-            {h % 3 === 0 ? HOUR_LABELS[h / 3] : ''}
-          </div>
-        ))}
-        {DAY_LABELS.map((label, day) => (
-          <>
-            <div key={`${label}-l`} className="text-xs text-muted-foreground pr-2 flex items-center">
-              {label}
-            </div>
-            {grid[day].map((v, h) => {
-              const alpha = v === 0 ? 0 : 0.15 + 0.85 * (v / max);
-              return (
-                <div
-                  key={`${day}-${h}`}
-                  title={`${label} ${h}:00 — ${v} scan${v === 1 ? '' : 's'}`}
-                  className="h-5 rounded-[3px] border border-border/40"
-                  style={{
-                    backgroundColor: v === 0 ? 'hsl(var(--muted))' : `rgba(72,128,255,${alpha})`,
-                  }}
-                />
-              );
-            })}
-          </>
-        ))}
-      </div>
-      <div className="mt-3 flex items-center gap-2 text-[10px] text-muted-foreground">
-        <span>Less</span>
-        {[0, 0.25, 0.5, 0.75, 1].map((a) => (
-          <div
-            key={a}
-            className="h-3 w-5 rounded-[2px] border border-border/40"
-            style={{ backgroundColor: a === 0 ? 'hsl(var(--muted))' : `rgba(72,128,255,${0.15 + 0.85 * a})` }}
+    <div className="max-w-[1440px] mx-auto">
+      {/* Masthead */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-foreground/80">
+        <div className="text-sm">
+          <span className="font-semibold">Prospect Scrap</span>
+          <span className="text-muted-foreground"> | Recruitment analytics</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <Segmented
+            label="Date range"
+            value={range}
+            onChange={(v) => setRange(v as RangeKey)}
+            options={[
+              { value: '7', label: '7d' },
+              { value: '30', label: '30d' },
+              { value: '90', label: '90d' },
+              { value: 'all', label: 'All' },
+            ]}
           />
-        ))}
-        <span>More</span>
-        <span className="ml-auto">Peak: {max} scan{max === 1 ? '' : 's'}/hr</span>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 border border-foreground/80 px-3 py-1.5 text-xs hover:bg-accent"
+          >
+            <Download className="h-3.5 w-3.5" /> Export PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/scan')}
+            className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground px-3 py-1.5 text-xs hover:opacity-90"
+          >
+            <Scan className="h-3.5 w-3.5" /> Scan cards
+          </button>
+        </div>
       </div>
+
+      {/* 01 Overview */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-x-12 gap-y-10 pt-8 pb-12">
+        <div className="lg:col-span-5 space-y-6">
+          <SectionLabel n={1}>Overview</SectionLabel>
+          <h1 className="text-5xl md:text-6xl xl:text-7xl font-normal tracking-[-0.035em] leading-[1.02]">
+            {total === 0
+              ? `${name ? `${name}, n` : 'N'}o prospects yet.`
+              : `${fmtNum(total)} prospect${total === 1 ? '' : 's'} captured${kpi.events ? ` across ${kpi.events} event${kpi.events === 1 ? '' : 's'}` : ''}.`}
+          </h1>
+          <div className="border-t border-foreground/80 pt-5 text-lg leading-relaxed text-ink-2">
+            {total === 0 ? (
+              <p>Scan a business card or prospect card to start building your pipeline. Every card you capture appears here as a square in the matrix.</p>
+            ) : (
+              <p>
+                {name ? `${name}, here` : 'Here'} is your pipeline for the {RANGE_LABEL[range]}.{' '}
+                {kpi.thisWeek} card{kpi.thisWeek === 1 ? ' was' : 's were'} scanned this week
+                {kpi.delta != null ? `, ${kpi.delta >= 0 ? 'up' : 'down'} ${Math.abs(kpi.delta)}% on the week before` : ''}.
+                {topEvent ? ` ${topEvent.name} is your largest source, with ${Math.round(pct(topEvent.value, total))}% of contacts.` : ''}
+                {topCountry && topCountry.name !== 'Unknown' ? ` Most prospects come from ${topCountry.name}.` : ''}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="lg:col-span-7">
+          <Figure
+            id="01"
+            caption={`Unit matrix of ${fmtNum(total)} contacts${perSquare > 1 ? `, one square per ${perSquare} contacts` : ''}; select a grouping to disaggregate.${group === 'all' ? ' Violet squares were scanned in the last 7 days.' : ''}`}
+            source={source}
+            table={
+              <DataTable
+                head={['Group', 'Contacts', 'Share']}
+                rows={countBy(scoped, group === 'event' ? eventOf : group === 'country' ? countryOf : group === 'type' ? typeOf : () => 'All contacts').map((r) => [r.name, r.value, `${pct(r.value, total).toFixed(1)} %`])}
+              />
+            }
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-sm font-medium">Unit matrix, one square per {perSquare > 1 ? `${perSquare} contacts` : 'contact'}</div>
+              <Segmented
+                label="Group squares by"
+                value={group}
+                onChange={(v) => setGroup(v as GroupKey)}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'event', label: 'Event' },
+                  { value: 'country', label: 'Country' },
+                  { value: 'type', label: 'Card type' },
+                ]}
+              />
+            </div>
+            <div className="min-h-[220px]">
+              {total === 0 ? (
+                <div className="h-[220px] flex items-center justify-center text-sm text-muted-foreground border border-dashed border-border">
+                  No contacts in this range.
+                </div>
+              ) : (
+                <UnitMatrix items={units} grouped={group !== 'all'} perSquare={perSquare} />
+              )}
+            </div>
+          </Figure>
+        </div>
+      </section>
+
+      <KpiStrip
+        items={[
+          { value: fmtNum(total), label: `contacts captured, ${RANGE_LABEL[range]}` },
+          {
+            value: fmtNum(kpi.thisWeek),
+            label: 'cards scanned in the last 7 days',
+            note:
+              kpi.delta == null ? (
+                <span className="text-muted-foreground">no scans the week before</span>
+              ) : (
+                <span style={{ color: kpi.delta >= 0 ? 'hsl(var(--primary))' : SERIES[1] }}>
+                  {kpi.delta >= 0 ? '↑' : '↓'} {Math.abs(kpi.delta)}% vs prior week ({kpi.prevWeek})
+                </span>
+              ),
+          },
+          { value: fmtNum(kpi.schools), label: 'distinct schools represented' },
+          { value: fmtNum(kpi.countries), label: 'countries of origin or citizenship' },
+        ]}
+      />
+
+      {/* 02 Composition */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10 py-14 border-t border-border mt-12">
+        <div className="space-y-12 lg:pr-12 lg:border-r border-border">
+          <Figure
+            id="02A"
+            caption={`Share of ${fmtNum(total)} contacts by event, top four events plus everything else.`}
+            source={source}
+            table={<DataTable head={['Event', 'Contacts', 'Share']} rows={eventParts.map((p) => [p.name, p.value, `${pct(p.value, total).toFixed(1)} %`])} />}
+          >
+            <h3 className="text-2xl tracking-tight">Composition by event (100% stacked bar)</h3>
+            {total ? <StackedBar parts={eventParts} /> : <p className="text-sm text-muted-foreground">No data yet.</p>}
+          </Figure>
+
+          <Figure
+            id="02B"
+            caption="Contacts by country of origin or citizenship; select a column header to sort."
+            source={source}
+          >
+            <h3 className="text-2xl tracking-tight">Sortable country breakdown</h3>
+            <table className="w-full text-sm border-y border-foreground/80">
+              <thead className="text-xs text-muted-foreground bg-card">
+                <tr className="border-b border-foreground/80">
+                  {sortHeader('name', 'Country', 'left')}
+                  {sortHeader('count', 'Contacts')}
+                  {sortHeader('share', 'Share of total')}
+                  {sortHeader('last', 'Last scan')}
+                </tr>
+              </thead>
+              <tbody>
+                {countryRows.map((r) => (
+                  <tr key={r.name} className="border-b border-border hover:bg-accent/60 transition-colors">
+                    <td className="py-2.5 pl-1">{r.name}</td>
+                    <td className="py-2.5 text-right tabular">{r.count}</td>
+                    <td className="py-2.5 text-right">
+                      <span className="inline-flex items-center gap-2 justify-end">
+                        <span className="w-14 h-1 bg-series-neutral relative hidden sm:inline-block">
+                          <span className="absolute inset-y-0 left-0" style={{ width: `${r.share}%`, background: SERIES[0] }} />
+                        </span>
+                        <span className="tabular w-14">{r.share.toFixed(1)} %</span>
+                      </span>
+                    </td>
+                    <td className="py-2.5 text-right pr-1 tabular text-muted-foreground">{fmtDate(new Date(r.last))}</td>
+                  </tr>
+                ))}
+                {countryRows.length === 0 && (
+                  <tr><td colSpan={4} className="py-6 text-center text-muted-foreground">No data yet.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </Figure>
+        </div>
+
+        <div className="space-y-6">
+          <SectionLabel n={2}>Stacked bar and table</SectionLabel>
+          <h2 className="text-4xl md:text-5xl tracking-[-0.03em] leading-[1.05] pb-6 border-b border-foreground/80">
+            Where the pipeline comes from.
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-[15px] leading-relaxed text-ink-2">
+            <p>
+              The stacked bar splits every contact in the {RANGE_LABEL[range]} by the event it was scanned at.
+              {topEvent ? ` ${topEvent.name} leads with ${topEvent.value} contact${topEvent.value === 1 ? '' : 's'}.` : ' Tag scans with an event name to see this split.'}
+            </p>
+            <p>
+              The country table shows where prospects are from. Sort by share to find your strongest markets, or by last scan to spot markets going quiet.
+              {topCountry && topCountry.name !== 'Unknown' ? ` ${topCountry.name} accounts for ${topCountry.share.toFixed(1)}% of contacts.` : ''}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 03 Momentum */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10 py-14 border-t border-border">
+        <div className="space-y-6 lg:pr-12 lg:border-r border-border">
+          <SectionLabel n={3}>Dumbbell comparison</SectionLabel>
+          <h2 className="text-4xl md:text-5xl tracking-[-0.03em] leading-[1.05] pb-6 border-b border-foreground/80">
+            Which events are gaining momentum.
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-[15px] leading-relaxed text-ink-2">
+            <p>
+              Each row compares contacts from the previous {periodDays} days (hollow circle) with the latest {periodDays} days (filled dot).
+              Violet lines show growth, vermilion lines show decline.
+            </p>
+            <p>
+              {biggestGain && biggestGain.curr > biggestGain.prev
+                ? `${biggestGain.name} grew the most, from ${biggestGain.prev} to ${biggestGain.curr} contacts.`
+                : 'No event has grown period over period yet.'}{' '}
+              Use the sort controls to reorder by latest period, change, or starting point.
+            </p>
+          </div>
+        </div>
+
+        <Figure
+          id="03"
+          caption={`Contacts per event, previous ${periodDays} days vs latest ${periodDays} days.`}
+          source={source}
+          table={<DataTable head={['Event', `Prev ${periodDays}d`, `Latest ${periodDays}d`, 'Change']} rows={dumbbell.map((r) => [r.name, r.prev, r.curr, r.curr - r.prev])} />}
+        >
+          <div className="text-sm font-medium">Contacts by event, period over period</div>
+          <Segmented
+            label="Sort events"
+            value={dSort}
+            onChange={(v) => setDSort(v as DumbbellSort)}
+            options={[
+              { value: 'curr', label: 'By latest' },
+              { value: 'change', label: 'By change' },
+              { value: 'prev', label: 'By previous' },
+            ]}
+          />
+          {dumbbell.length ? (
+            <Dumbbell rows={dumbbell} prevLabel={`Prev ${periodDays}d`} currLabel={`Latest ${periodDays}d`} />
+          ) : (
+            <p className="text-sm text-muted-foreground py-8">Not enough history yet.</p>
+          )}
+        </Figure>
+      </section>
+
+      {/* 04 Rhythm */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-10 py-14 border-t border-border">
+        <Figure
+          id="04A"
+          caption={`Cards scanned per day, ${seriesLen} days ending today.`}
+          source={source}
+          className="lg:pr-12 lg:border-r border-border"
+          table={<DataTable head={['Day', 'Scans']} rows={daily.filter((d) => d.value).map((d) => [d.label, d.value])} />}
+        >
+          <SectionLabel n={4}>Rhythm</SectionLabel>
+          <h3 className="text-2xl tracking-tight">Daily scan volume</h3>
+          <Columns data={daily} />
+        </Figure>
+
+        <Figure
+          id="04B"
+          caption={
+            heat.peak.v
+              ? `Scans by weekday and hour; busiest slot is ${DAYS[heat.peak.d]} around ${heat.peak.h}:00.`
+              : 'Scans by weekday and hour.'
+          }
+          source={source}
+        >
+          <div className="eyebrow">&nbsp;</div>
+          <h3 className="text-2xl tracking-tight">When cards get scanned</h3>
+          <Heatmap grid={heat.grid} max={heat.max} />
+        </Figure>
+      </section>
+
+      {/* 05 Recent */}
+      <section className="py-14 border-t border-border">
+        <div className="flex items-end justify-between gap-4 mb-6">
+          <div className="space-y-3">
+            <SectionLabel n={5}>Latest records</SectionLabel>
+            <h2 className="text-4xl tracking-[-0.03em]">Recent contacts</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/contacts')}
+            className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+          >
+            View all <ArrowUpRight className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm border-y border-foreground/80 min-w-[640px]">
+            <thead className="text-xs text-muted-foreground bg-card">
+              <tr className="border-b border-foreground/80">
+                <th className="text-left font-normal py-2.5 pl-1">Name</th>
+                <th className="text-left font-normal py-2.5">Email</th>
+                <th className="text-left font-normal py-2.5">School or company</th>
+                <th className="text-left font-normal py-2.5">Event</th>
+                <th className="text-right font-normal py-2.5 pr-1">Scanned</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recent.map((c) => (
+                <tr key={c.id} className="border-b border-border hover:bg-accent/60 transition-colors">
+                  <td className="py-2.5 pl-1">{c.full_name || '-'}</td>
+                  <td className="py-2.5 text-muted-foreground">{c.email || '-'}</td>
+                  <td className="py-2.5">{schoolOf(c) || c.company || '-'}</td>
+                  <td className="py-2.5 text-muted-foreground">{c.event_name || '-'}</td>
+                  <td className="py-2.5 pr-1 text-right tabular text-muted-foreground">{fmtDate(new Date(c.created_at))}</td>
+                </tr>
+              ))}
+              {recent.length === 0 && (
+                <tr><td colSpan={5} className="py-8 text-center text-muted-foreground">No contacts yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 };

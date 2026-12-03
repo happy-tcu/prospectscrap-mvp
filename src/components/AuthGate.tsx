@@ -66,56 +66,35 @@ const AuthGate = ({ children }: { children: React.ReactNode }) => {
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-background">
       {/* Left: brand + marketing */}
-      <div className="relative hidden lg:flex flex-col justify-between overflow-hidden p-12 bg-[#0B1430] text-white">
-        {/* Soft gradient / mesh */}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background:
-              'radial-gradient(1200px 500px at -10% -10%, rgba(72,128,255,0.45), transparent 60%), radial-gradient(900px 500px at 110% 110%, rgba(98,38,239,0.35), transparent 60%)',
-          }}
-        />
-        {/* Subtle grid */}
-        <div
-          className="absolute inset-0 opacity-[0.08] pointer-events-none"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, white 1px, transparent 1px), linear-gradient(to bottom, white 1px, transparent 1px)',
-            backgroundSize: '48px 48px',
-          }}
-        />
-
-        <div className="relative flex items-center gap-3">
-          <img src="/logo.svg" alt="" className="h-10 w-10" />
-          <span className="font-bold text-lg tracking-tight">Prospect Scrap</span>
+      <div className="relative hidden lg:flex flex-col justify-between p-12 bg-band text-band-foreground">
+        <div className="flex items-center gap-2 text-sm">
+          <img src="/logo-mono.svg" alt="" className="h-6 w-6 invert dark:invert-0" />
+          <span className="font-semibold tracking-tight">Prospect Scrap</span>
+          <span className="opacity-70">| AI-powered OCR for higher ed</span>
         </div>
 
-        <div className="relative space-y-8 max-w-md">
-          <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/5 px-3 py-1 text-xs font-semibold text-white/80 backdrop-blur-sm">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#00B69B]" />
-              AI-powered OCR for higher ed
-            </div>
-            <h1 className="text-4xl font-bold leading-[1.1] tracking-tight">
-              Turn paper cards into clean,<br />
-              <span className="text-[#4880FF]">searchable data in seconds.</span>
+        <div className="space-y-8 max-w-lg">
+          <div className="space-y-6">
+            <div className="text-xs opacity-80">01 / Sign in</div>
+            <h1 className="text-5xl xl:text-6xl font-normal leading-[1.02] tracking-[-0.035em]">
+              Turn paper cards into clean, searchable data in seconds.
             </h1>
-            <p className="text-white/70 text-base">
+            <p className="text-lg leading-relaxed opacity-85 border-t border-white/40 dark:border-black/30 pt-5">
               Admissions counselors, recruiters, and enrollment teams:
               capture every business card and prospect form at the event, review in-app,
               and export clean rosters when you're back at your desk.
             </p>
           </div>
 
-          <ul className="space-y-3">
-            <Feature icon={<Scan className="h-5 w-5" />} text="Batch-scan dozens of cards at once — mixed types supported" />
-            <Feature icon={<Users className="h-5 w-5" />} text="Dedupe, edit, and organize by event and school" />
-            <Feature icon={<Download className="h-5 w-5" />} text="Export to Excel, CSV, JSON, or vCard — one click" />
-            <Feature icon={<Lock className="h-5 w-5" />} text="Row-level security — your contacts stay yours" />
+          <ul className="border-t border-white/40 dark:border-black/30">
+            <Feature n={1} icon={<Scan className="h-4 w-4" />} text="Batch-scan dozens of cards at once, mixed types supported" />
+            <Feature n={2} icon={<Users className="h-4 w-4" />} text="Dedupe, edit, and organize by event and school" />
+            <Feature n={3} icon={<Download className="h-4 w-4" />} text="Export to Excel, CSV, JSON, or vCard in one click" />
+            <Feature n={4} icon={<Lock className="h-4 w-4" />} text="Row-level security: your contacts stay yours" />
           </ul>
         </div>
 
-        <div className="relative text-xs text-white/50">
+        <div className="font-mono text-[11px] opacity-70">
           © {new Date().getFullYear()} Prospect Scrap. Private beta.
         </div>
       </div>
@@ -236,12 +215,11 @@ const AuthGate = ({ children }: { children: React.ReactNode }) => {
   );
 };
 
-const Feature = ({ icon, text }: { icon: React.ReactNode; text: string }) => (
-  <li className="flex items-start gap-3">
-    <span className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-[#4880FF] shrink-0">
-      {icon}
-    </span>
-    <span className="text-sm text-white/85 leading-relaxed">{text}</span>
+const Feature = ({ n, icon, text }: { n: number; icon: React.ReactNode; text: string }) => (
+  <li className="flex items-center gap-3 py-3 border-b border-white/40 dark:border-black/30">
+    <span className="font-mono text-[11px] opacity-70 w-5">{String(n).padStart(2, '0')}</span>
+    <span className="flex-1 text-sm leading-relaxed">{text}</span>
+    <span className="opacity-80">{icon}</span>
   </li>
 );
 
