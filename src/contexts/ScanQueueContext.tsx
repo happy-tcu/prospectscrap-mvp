@@ -10,6 +10,9 @@ import { ocrImage, pdfToImages, isPdf, saveContacts, type ContactData, type OcrO
 
 export type JobStatus = 'queued' | 'converting' | 'reading' | 'ready' | 'saving' | 'saved' | 'failed' | 'cancelled';
 
+// A read contact plus the page it came from (pages finish out of order).
+export type QueueResult = ContactData & { _page: number };
+
 export type QueueJob = {
   id: string;
   name: string;
@@ -17,7 +20,7 @@ export type QueueJob = {
   status: JobStatus;
   total: number;         // pages to read (known after conversion)
   done: number;          // pages finished (ok or failed)
-  results: ContactData[];
+  results: QueueResult[];  // kept in page order
   errors: { page: string; error: string }[];
   options: OcrOptions;
   programId: string | null;
@@ -94,10 +97,14 @@ export const ScanQueueProvider = ({ children }: { children: ReactNode }) => {
       let next = 0;
       const worker = async () => {
         while (next < pages.length && !isCancelled()) {
-          const page = pages[next++];
+          const idx = next++;
+          const page = pages[idx];
           try {
             const contact = await ocrImage(page, job.options);
-            patch(job.id, (j) => ({ done: j.done + 1, results: [...j.results, contact] }));
+            patch(job.id, (j) => ({
+              done: j.done + 1,
+              results: [...j.results, { ...contact, _page: idx + 1 }].sort((a, b) => a._page - b._page),
+            }));
           } catch (e) {
             const error = e instanceof Error ? e.message : 'Failed';
             patch(job.id, (j) => ({ done: j.done + 1, errors: [...j.errors, { page: page.name, error }] }));
@@ -153,7 +160,8 @@ export const ScanQueueProvider = ({ children }: { children: ReactNode }) => {
     if (!job || !user) return;
     patch(id, () => ({ status: 'saving' }));
     try {
-      const r = await saveContacts(job.results, user.id, job.programId);
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const r = await saveContacts(job.results.map(({ _page, ...c }) => c), user.id, job.programId);
       patch(id, () => ({ status: 'saved', saved: r }));
       const parts = [`${r.saved} saved`];
       if (r.skipped) parts.push(`${r.skipped} duplicate${r.skipped === 1 ? '' : 's'} skipped`);

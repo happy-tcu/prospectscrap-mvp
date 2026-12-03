@@ -243,7 +243,8 @@ const JobRow = ({
             <table className="w-full text-sm border-y border-foreground/80 min-w-[640px]">
               <thead className="text-xs text-muted-foreground bg-card">
                 <tr className="border-b border-foreground/80">
-                  <th className="text-left font-normal py-2 pl-1">Name</th>
+                  <th className="text-left font-normal py-2 pl-1 w-12">Page</th>
+                  <th className="text-left font-normal py-2">Name</th>
                   <th className="text-left font-normal py-2">Email</th>
                   <th className="text-left font-normal py-2">School or company</th>
                   <th className="text-left font-normal py-2">Country</th>
@@ -253,8 +254,9 @@ const JobRow = ({
               </thead>
               <tbody>
                 {j.results.map((c, i) => (
-                  <tr key={i} className="border-b border-border">
-                    <td className="py-2 pl-1">{c.full_name || '-'}</td>
+                  <tr key={c._page} className="border-b border-border">
+                    <td className="py-2 pl-1 font-mono text-xs text-muted-foreground">{c._page}</td>
+                    <td className="py-2">{c.full_name || '-'}</td>
                     <td className="py-2 text-muted-foreground">{c.email || '-'}</td>
                     <td className="py-2">{c.current_school || c.school_name || c.company || '-'}</td>
                     <td className="py-2">{c.country || c.country_of_citizenship || '-'}</td>

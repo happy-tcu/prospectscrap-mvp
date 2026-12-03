@@ -313,7 +313,13 @@ FOR PROSPECT CARDS:
    - date_of_birth: birth date (YYYY-MM-DD format if possible)
    - email: primary email address
    - email_confirmation: confirmation email (if different)
-   - country_of_citizenship: country of citizenship
+   - country_of_citizenship: country of citizenship (only if the card asks for citizenship; never infer it from the address)
+   - phone: phone number, if present
+   - address_line: home/mailing street address, if the card has an address section
+   - city: city of that address
+   - state_region: state/province of that address
+   - postal_code: ZIP/postal code of that address
+   - country: country of that address (e.g. "Austria"); fill this whenever an address country is written
    - current_school: current school name
    - year_entering_university: intended university entry year
    - entry_status: "First Year" or "Transfer"
